@@ -53,9 +53,9 @@ Cada etapa queda como evento en la traza: duración, tokens, modelo y estado.
 | Fuente interna | `conocimiento/interna/`: políticas de la tienda y fichas de productos |
 | Fuente externa | `conocimiento/externa/`: garantía legal, extracto del [SERNAC](https://www.sernac.cl/portal/618/w3-propertyvalue-8062.html) |
 | Índice vectorial | Chroma persistido en `.indice_rag/`, distancia coseno |
-| Embeddings | `paraphrase-multilingual-MiniLM-L12-v2`, local (Groq no ofrece embeddings) |
+| Embeddings | `paraphrase-multilingual-MiniLM-L12-v2` con fastembed (ONNX, sin torch), local: Groq no ofrece embeddings |
 | Chunking | por sección `##`; secciones largas en ventanas de `CHUNK_SIZE=600` con `CHUNK_OVERLAP=100` |
-| Recuperación | `TOP_K=3` (máx. 5), filtro por metadato `origen`, búsqueda híbrida: similitud ≥ 0,25 y un término en común |
+| Recuperación | `TOP_K=3` (máx. 5), filtro por metadato `origen`, búsqueda híbrida: similitud ≥ `UMBRAL_RELEVANCIA` (0,25) y un término en común |
 | Abstención | sin fragmento relevante la tool responde `SIN EVIDENCIA` y el agente lo dice |
 | Citas | bajo la respuesta, sacadas de la traza (metadatos del índice), no del texto del modelo |
 | Ingesta | solo `.md` de esas dos carpetas, `origen` declarado, SHA-256 por documento, fragmentos con inyección se descartan |
@@ -96,6 +96,38 @@ uv run python observabilidad.py [trace_id]                    # ver trazas y mé
 `bateria.py` reinicia la base antes de cada caso, verifica la respuesta contra
 SQLite y nunca aprueba pendientes (no manda correos). Resultados: `PRUEBAS.md`.
 
+## Despliegue (Docker + HTTPS)
+
+**URL pública:** se publica aquí al desplegar (`https://<ip>.sslip.io`, Elastic IP en AWS).
+
+```bash
+DOMINIO=localhost docker compose --env-file /dev/null up -d --build   # https://localhost
+```
+
+```mermaid
+flowchart LR
+  U[Navegador] -- "443 TLS" --> C[Caddy<br/>cabeceras de seguridad]
+  U -- "80 → 308" --> C
+  C -- "red interna" --> A[app · uid 10001<br/>Streamlit :8501]
+  A --> G[Groq]
+```
+
+| Control | Cómo |
+|---|---|
+| Imagen | `python:3.13.9-slim-bookworm` fijada; sin torch (embeddings ONNX); modelo e índice dentro de la imagen |
+| Usuario | `tienda` (uid 10001), nunca root |
+| Salud | `HEALTHCHECK` a `/_stcore/health`; Caddy arranca cuando la app está `healthy` |
+| Red | la app solo hace `expose` en la red interna; afuera, solo Caddy en 80/443 |
+| TLS | Caddy con Let's Encrypt sobre `<ip>.sslip.io`; HTTP redirige a HTTPS (308) |
+| Cabeceras | HSTS, CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`; sin `Server` |
+| Contenedor | `cap_drop: ALL`, `no-new-privileges`, `mem_limit` |
+| Secretos | `.env` fuera de la imagen (`.dockerignore`), leído sin interpolar (`format: raw`); en AWS, Parameter Store |
+
+Probado en local: app `healthy`, HTTP → 308, las seis cabeceras presentes, 8501
+inaccesible desde el host, RAG respondiendo dentro del contenedor y 0 errores de
+consola con el CSP. AWS: rama `aws` (`aws-desplegar.sh`), EC2 con este mismo
+compose. `test_despliegue.py` fija estas reglas.
+
 ## Notebook
 
 [`eft.ipynb`](eft.ipynb) ([abrir en Colab](https://colab.research.google.com/github/1samadhi/gestion-tienda-ia/blob/main/eft.ipynb))
@@ -119,6 +151,13 @@ sección 6 gasta tokens y viene apagada (`GASTAR_TOKENS`).
 pero con datos reales del bus de eventos de CrewAI. Los tokens no salen de
 `crew.usage_metrics`, que cuenta el LLM compartido una vez por agente.
 
+Logs (`registro.py`): una línea JSON por evento en `logs/app.jsonl`, con
+`trace_id` y `conversacion_id` para cruzar con la traza, y PII redactada en el
+formateador. Eventos: `peticion.inicio/fin`, `entrada.bloqueada`,
+`llm.llamada`, `llm.fallback`, `tool.uso`, `tool.error`, `tope.*`,
+`chat.rate_limit`, `acceso.ok/fallido` y la auditoría de pendientes
+(`pendiente.propuesta/aprobada/descartada`).
+
 LangSmith (opcional): `LANGSMITH_TRACING=true` y `LANGSMITH_API_KEY` en `.env`.
 
 ## Seguridad
@@ -127,13 +166,15 @@ LangSmith (opcional): `LANGSMITH_TRACING=true` y `LANGSMITH_API_KEY` en `.env`.
 |---|---|
 | Inyección directa | filtro normalizado (tildes, invisibles, homoglifos, base64, rot13) |
 | Inyección indirecta | un nombre de producto con instrucciones no llega al prompt |
-| Argumentos del LLM | cantidades positivas, SQL parametrizado, `LIKE` escapado |
+| Prompt de sistema vs. usuario | reglas solo en el mensaje `system`; pedido e historial en `user`, dentro de `<pedido_usuario>` como datos (el usuario no puede cerrar la etiqueta) |
+| Argumentos del LLM | `args_schema` Pydantic en cada tool (`contratos.py`: tipo, rango, largo, sin campos extra), luego SQL parametrizado y `LIKE` escapado |
+| Salida estructurada | la orden de compra vuelve como `ConfirmacionOrden` y se contrasta con la tabla de pendientes |
 | Correo a terceros | solo a proveedores registrados en la base |
 | Quién puede escribir | sin sesión de dueño, las herramientas de venta, reposición y correo se niegan |
 | Acciones irreversibles | reposición y correo esperan aprobación humana |
 | Producto equivocado o repetido | la tool resuelve el nombre sin adivinar y no repite una operación en el mismo mensaje |
-| Consumo sin tope | máximo de tokens y de rechazos por límite en cada mensaje |
-| Salida en pantalla | HTML escapado, sin imágenes ni enlaces markdown |
+| Consumo sin tope | `max_tokens`, `timeout`, `max_retries`, `MAX_ITERACIONES`, `max_rpm`; tope de tokens y de rate limits por mensaje; 6 mensajes por minuto por sesión (`limites.py`) |
+| Salida en pantalla | respuestas del modelo como Markdown con HTML escapado; el HTML propio pasa por `nh3` en un único `render_html` |
 | Datos personales en logs | correos, RUT y teléfonos redactados |
 
 El filtro es la primera capa y se puede evadir (hex, otro idioma, paráfrasis);
@@ -150,6 +191,9 @@ la validación en las tools. Detalle: `SEGURIDAD-OWASP.md`.
   turnos van en el pedido. La memoria de CrewAI quedó opcional
   (`MEMORIA_CREW=true`): medida, multiplicaba la latencia por ~5 sin mejorar
   la precisión (p50 35 s → 6 s).
+- **RAG con embeddings ONNX:** fastembed corre el mismo modelo que
+  sentence-transformers (coseno 1,0 entre vectores) sin los ~5 GB de torch; la
+  imagen y el servidor no necesitan GPU.
 - **Fallback de modelos:** si Groq devuelve rate limit, se rota entre
   `gpt-oss-120b`, `qwen3.8-27b` y `gpt-oss-20b` (cupos separados).
 
@@ -157,7 +201,10 @@ la validación en las tools. Detalle: `SEGURIDAD-OWASP.md`.
 
 | Archivo | Qué es |
 |---|---|
-| `agentes.py` | roles, tools, manager, fallback de modelos |
+| `agentes.py` | roles, tools, prompts de sistema, límites, fallback de modelos |
+| `contratos.py` | esquemas Pydantic de argumentos y salidas |
+| `limites.py` | rate limiting del chat por sesión |
+| `registro.py` | logging estructurado JSON |
 | `rag.py`, `conocimiento/` | índice vectorial, chunking, búsqueda con citas y abstención |
 | `stock.py`, `db.py` | dominio en Python puro, sin LLM |
 | `pendientes.py` | acciones que esperan aprobación del dueño |
@@ -169,6 +216,7 @@ la validación en las tools. Detalle: `SEGURIDAD-OWASP.md`.
 | `bateria.py` | casos de medición con verificación |
 | `app.py` | interfaz Streamlit |
 | `test_*.py` | tests sin red |
+| `Dockerfile`, `docker-compose.yml`, `Caddyfile` | imagen sin root, proxy HTTPS con cabeceras |
 | `ESQUEMA-PLANIFICACION.md` | orden de decisión del sistema |
 | `SEGURIDAD-OWASP.md` | mapeo OWASP 2026 |
 | `DISENO.md` | bocetos de pantallas y del recorrido de un pedido |
