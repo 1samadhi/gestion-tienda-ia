@@ -108,3 +108,9 @@ def test_neutralizar_salida_no_deja_imagenes_ni_html_ni_enlaces():
 def test_neutralizar_salida_respeta_markdown_comun():
     texto = "El **Cuaderno universitario** queda en 37 unidades.\n- Taladro: 3"
     assert neutralizar_salida(texto) == texto
+
+
+def test_neutralizar_salida_mantiene_citas_markdown_pero_no_html():
+    t = neutralizar_salida("Listo.\n\n> ⚠️ **No se ejecutó:** venta\n<b>x</b> y a > b")
+    assert "\n> ⚠️ **No se ejecutó:** venta" in t
+    assert "<b>" not in t and "&lt;b&gt;" in t and "a &gt; b" in t

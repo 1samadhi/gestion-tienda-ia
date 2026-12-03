@@ -160,6 +160,9 @@ def neutralizar_salida(texto: str) -> str:
     t = html.escape(texto, quote=False)
     t = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"[imagen omitida: \1]", t)
     t = re.sub(r"\[([^\]]+)\]\(\s*(?:https?|javascript|data|vbscript):[^)]*\)", r"\1", t)
+    # `>` al inicio de linea es una cita de Markdown, no HTML: escapado se veia
+    # literal («> ⚠️ No se ejecuto»). El resto del HTML sigue escapado.
+    t = re.sub(r"(?m)^(\s*)&gt;", r"\1>", t)
     return t
 
 
