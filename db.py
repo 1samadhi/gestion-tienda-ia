@@ -3,13 +3,14 @@
 Generico: no asume rubro. Sirve para ferreteria, almacen, libreria, etc.
 """
 
+import os
 import sqlite3
 from pathlib import Path
 
 from registro import mostrar
 
 RAIZ = Path(__file__).parent
-DB = RAIZ / "tienda.db"
+DB = Path(os.getenv("RUTA_DB", RAIZ / "tienda.db"))
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS productos (

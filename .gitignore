@@ -9,3 +9,4 @@ tienda.db
 .env.save
 logs/
 .indice_rag/
+.modelos/

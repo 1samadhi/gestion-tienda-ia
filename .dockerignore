@@ -1,0 +1,16 @@
+.git
+.venv
+.env
+.env.*
+!.env.example
+__pycache__
+.pytest_cache
+.indice_rag
+.modelos
+logs
+evidencia
+tienda.db
+credentials.json
+gmail_token.json
+*.ipynb
+test_*.py

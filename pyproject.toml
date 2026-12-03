@@ -11,12 +11,13 @@ dependencies = [
     "streamlit>=1.38.0",
     "chromadb>=1.5",
     "nh3>=0.3.8",
+    "fastembed>=0.9.1",
 ]
 
 [dependency-groups]
 dev = ["pytest>=8.0.0"]
-# Solo para MEMORIA_CREW=true (embeddings locales). Arrastra torch: el
-# servidor se instala sin este grupo.
+# Solo para MEMORIA_CREW=true (embedder de la memoria de CrewAI). Arrastra torch:
+# el servidor y la imagen Docker se instalan sin este grupo.
 memoria = ["sentence-transformers>=3.0.0"]
 
 [tool.uv]
