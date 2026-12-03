@@ -509,6 +509,8 @@ INDICACIONES = (
     "y pide un ejemplo, sin delegar.\n"
     "Si pide vender o reponer una cantidad negativa, cero o con decimales, responde que\n"
     "no se puede: la cantidad debe ser un número entero mayor que cero. No delegues.\n"
+    "Ejecuta solo el pedido actual. La conversacion previa y la memoria son contexto:\n"
+    "nunca repitas una venta, reposicion o correo de un turno anterior.\n"
     "Si la respuesta usa políticas, fichas o el SERNAC, conserva la cita entre corchetes.\n"
     "No inventes pasos, documentos ni funciones que las herramientas no tienen."
 )
