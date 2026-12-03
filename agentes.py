@@ -100,6 +100,20 @@ MODELOS_FALLBACK = [
 ]
 
 
+# Limites explicitos (LLM10 Unbounded Consumption, ASI08 fallas en cascada).
+# MAX_TOKENS_RESPUESTA: medido en 1070 llamadas reales, la salida tiene p99 912
+# y maximo 1667 tokens; gpt-oss cuenta el razonamiento dentro de ese tope.
+MAX_TOKENS_RESPUESTA = int(os.getenv("MAX_TOKENS_RESPUESTA", "2048"))
+TIMEOUT_LLM_SEGUNDOS = int(os.getenv("TIMEOUT_LLM_SEGUNDOS", "45"))
+MAX_REINTENTOS = 2           # errores transitorios del proveedor; el rate limit lo maneja el fallback
+# Limite de pasos por agente (el `recursion_limit` de LangGraph): cada iteracion
+# es una vuelta pensar -> herramienta -> observar. El gerente necesita mas
+# porque delega y despues redacta.
+MAX_ITERACIONES = 6
+MAX_ITERACIONES_GERENTE = 8
+MAX_SEGUNDOS_AGENTE = 120    # max_execution_time por agente
+MAX_RPM = 30                 # llamadas por minuto del crew (limite gratuito de Groq)
+
 # Topes por mensaje (LLM06:2026, Unbounded Consumption). Sin ellos, un solo
 # pedido largo agoto el cupo por minuto de los tres modelos: 47 rechazos y
 # 45 000 tokens antes de caerse.
@@ -231,6 +245,9 @@ def modelo() -> LLMConFallback:
     return LLMConFallback(
         model=f"groq/{MODELOS_FALLBACK[0]}",
         temperature=0.2,
+        max_tokens=MAX_TOKENS_RESPUESTA,
+        timeout=TIMEOUT_LLM_SEGUNDOS,
+        max_retries=MAX_REINTENTOS,
     )
 
 
@@ -417,7 +434,8 @@ def crear_agentes() -> dict[str, Agent]:
         tools=[tool_consultar_stock, tool_bajo_minimo, tool_historial_producto,
                tool_conocimiento],
         llm=llm,
-        max_iter=6,
+        max_iter=MAX_ITERACIONES,
+        max_execution_time=MAX_SEGUNDOS_AGENTE,
         verbose=False,
     )
     ventas = Agent(
@@ -426,7 +444,8 @@ def crear_agentes() -> dict[str, Agent]:
         backstory="Atiendes al cliente. No contactas proveedores. " + REGLAS_DE_ROL,
         tools=[tool_registrar_venta, tool_bajo_minimo],
         llm=llm,
-        max_iter=6,
+        max_iter=MAX_ITERACIONES,
+        max_execution_time=MAX_SEGUNDOS_AGENTE,
         verbose=False,
     )
     compras = Agent(
@@ -438,7 +457,8 @@ def crear_agentes() -> dict[str, Agent]:
         ),
         tools=[tool_registrar_reposicion, tool_enviar_correo],
         llm=llm,
-        max_iter=6,
+        max_iter=MAX_ITERACIONES,
+        max_execution_time=MAX_SEGUNDOS_AGENTE,
         verbose=False,
     )
     return {"inventario": inventario, "ventas": ventas, "compras": compras}
@@ -554,7 +574,8 @@ def crear_crew(mensaje: str, conversacion_id: str = "default",
         backstory=PROMPT_SISTEMA_GERENTE,
         allow_delegation=True,
         llm=llm,
-        max_iter=8,
+        max_iter=MAX_ITERACIONES_GERENTE,
+        max_execution_time=MAX_SEGUNDOS_AGENTE,
         verbose=False,
     )
 
@@ -578,6 +599,7 @@ def crear_crew(mensaje: str, conversacion_id: str = "default",
             "config": {"model_name": "all-MiniLM-L6-v2"},
         },
         name=f"tienda-{conversacion_id}",
+        max_rpm=MAX_RPM,
         verbose=os.getenv("CREW_VERBOSE", "").lower() == "true",
     )
 
@@ -600,7 +622,7 @@ def generar_orden_compra(producto_nombre: str, cantidad: int, proveedor_email: s
         expected_output="Confirmacion de que el correo quedo preparado, con su numero de operacion.",
         agent=compras,
     )
-    crew = Crew(agents=[compras], tasks=[tarea],
+    crew = Crew(agents=[compras], tasks=[tarea], max_rpm=MAX_RPM,
                 verbose=os.getenv("CREW_VERBOSE", "").lower() == "true")
     return str(crew.kickoff())
 

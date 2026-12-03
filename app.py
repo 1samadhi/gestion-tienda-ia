@@ -30,6 +30,7 @@ import streamlit as st
 
 import acceso
 import estilo
+import limites
 import pendientes
 from agentes import modelo
 from db import DB as RUTA_DB
@@ -67,6 +68,8 @@ if "registro" not in st.session_state:
 if "dueno" not in st.session_state:
     st.session_state.dueno = False
     st.session_state.intentos = 0
+if "limitador" not in st.session_state:
+    st.session_state.limitador = limites.LimitadorTasa()
 
 # --- Stock: directo a la base, sin LLM -------------------------------------
 
@@ -132,6 +135,10 @@ def pagina_chat():
                 st.caption(resumen)
 
     mensaje = st.chat_input("Ej: Vende 2 unidades del Taladro percutor")
+    if mensaje and not st.session_state.limitador.permitir():
+        st.warning(f"Demasiados mensajes seguidos (máximo {limites.MAX_MENSAJES_POR_MINUTO} por "
+                   f"minuto). Espera {st.session_state.limitador.espera()} s; no se llamó al modelo.")
+        mensaje = None
     if mensaje:
         mensaje_limpio = sanitizar_entrada(mensaje)
         historial = [
