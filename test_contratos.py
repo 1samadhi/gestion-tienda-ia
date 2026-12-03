@@ -152,3 +152,32 @@ def test_correo_repetido_devuelve_el_numero_de_la_operacion(base):
     primero = correo()
     op = primero.split("#")[1].rstrip(").")
     assert f"(operacion #{op})" in correo()
+
+
+def test_orden_se_prepara_aunque_el_agente_falle(monkeypatch, base):
+    """Groq rechazó la llamada a la tool de un modelo de respaldo: la orden igual queda pendiente."""
+    import crewai
+    import pendientes
+
+    def falla(self, *a, **k):
+        raise RuntimeError("GroqException - Tool call validation failed")
+
+    monkeypatch.setattr(crewai.Crew, "kickoff", falla)
+    r = agentes.generar_orden_compra("Destornillador phillips", 9, "proveedor2@example.com")
+    correos = [op for op in pendientes.listar() if op["tipo"] == "correo"]
+    assert len(correos) == 1 and correos[0]["destinatario"] == "proveedor2@example.com"
+    assert "9 unidades de Destornillador phillips" in correos[0]["cuerpo"]
+    assert f"(operacion #{correos[0]['id']})" in r
+
+
+def test_sin_respaldo_si_el_agente_ya_la_preparo(monkeypatch, base):
+    import crewai
+    import pendientes
+
+    def prepara(self, *a, **k):
+        op = pendientes.proponer_correo("proveedor2@example.com", "Orden", "texto del agente")
+        return type("R", (), {"pydantic": {"operacion": op, "destinatario": "proveedor2@example.com"}})()
+
+    monkeypatch.setattr(crewai.Crew, "kickoff", prepara)
+    agentes.generar_orden_compra("Destornillador phillips", 9, "proveedor2@example.com")
+    assert len([op for op in pendientes.listar() if op["tipo"] == "correo"]) == 1
