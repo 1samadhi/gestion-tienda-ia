@@ -72,3 +72,83 @@ def test_run_con_kwargs_valida_antes_de_tocar_la_base(monkeypatch):
 
 def test_espacios_se_recortan():
     assert contratos.ProductoArgs(producto="  #4  ").producto == "#4"
+
+
+# --- salida estructurada de Compras, validada contra la base --------------------
+
+@pytest.fixture
+def base(tmp_path, monkeypatch):
+    import db
+
+    monkeypatch.setattr(db, "DB", tmp_path / "t.db")
+    db.crear_esquema()
+    db.sembrar_datos_demo()
+
+
+def test_confirmacion_que_coincide_con_la_tabla(base):
+    import pendientes
+
+    op = pendientes.proponer_correo("proveedor2@example.com", "Orden", "x")
+    r = agentes.verificar_orden({"operacion": op, "destinatario": "proveedor2@example.com"},
+                                "proveedor2@example.com")
+    assert r.endswith(f"(operacion #{op}).")
+
+
+def test_numero_inventado_se_corrige_con_la_tabla(base):
+    import pendientes
+
+    op = pendientes.proponer_correo("proveedor2@example.com", "Orden", "x")
+    r = agentes.verificar_orden({"operacion": 99, "destinatario": "proveedor2@example.com"},
+                                "proveedor2@example.com")
+    assert f"#{op}" in r and "#99" not in r
+
+
+def test_confirmacion_sin_correo_real_no_se_cree(base):
+    r = agentes.verificar_orden({"operacion": 3, "destinatario": "proveedor2@example.com"},
+                                "proveedor2@example.com")
+    assert r.startswith("No quedo preparada la orden")
+
+
+def test_salida_mal_formada_cae_a_la_tabla(base):
+    import pendientes
+
+    op = pendientes.proponer_correo("proveedor2@example.com", "Orden", "x")
+    for malo in (None, {"operacion": -1}, {"texto": "listo"}):
+        assert f"#{op}" in agentes.verificar_orden(malo, "proveedor2@example.com")
+
+
+def test_orden_de_compra_pide_salida_tipada(monkeypatch, base):
+    import crewai
+
+    tareas = []
+
+    def kickoff(self, *a, **k):
+        tareas.append(self.tasks[0])
+        return type("R", (), {"pydantic": None})()
+
+    monkeypatch.setattr(crewai.Crew, "kickoff", kickoff)
+    agentes.generar_orden_compra("Taladro percutor", 7, "proveedor2@example.com")
+    assert tareas[0].output_pydantic is contratos.ConfirmacionOrden
+
+
+def test_orden_de_compra_solo_con_la_herramienta_de_correo(monkeypatch, base):
+    import crewai
+
+    agentes_usados = []
+
+    def kickoff(self, *a, **k):
+        agentes_usados.extend(self.agents)
+        return type("R", (), {"pydantic": None})()
+
+    monkeypatch.setattr(crewai.Crew, "kickoff", kickoff)
+    agentes.generar_orden_compra("Taladro percutor", 7, "proveedor2@example.com")
+    assert [t.name for t in agentes_usados[0].tools] == ["preparar correo a proveedor"]
+
+
+def test_correo_repetido_devuelve_el_numero_de_la_operacion(base):
+    agentes.nueva_peticion(dueno=True)
+    correo = lambda: agentes.tool_enviar_correo.run(destinatario="proveedor2@example.com",
+                                                    asunto="Orden", cuerpo="x")
+    primero = correo()
+    op = primero.split("#")[1].rstrip(").")
+    assert f"(operacion #{op})" in correo()
