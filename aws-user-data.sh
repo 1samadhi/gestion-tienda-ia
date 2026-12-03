@@ -22,6 +22,11 @@ mkdir -p /usr/local/lib/docker/cli-plugins
 curl -sSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64 \
   -o /usr/local/lib/docker/cli-plugins/docker-compose
 chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+# Docker de AL2023 viene sin buildx y `compose build` lo exige (>= 0.17).
+BUILDX=$(curl -s https://api.github.com/repos/docker/buildx/releases/latest | grep -oP '"tag_name":\s*"\K[^"]+')
+curl -sSL "https://github.com/docker/buildx/releases/download/$BUILDX/buildx-$BUILDX.linux-amd64" \
+  -o /usr/local/lib/docker/cli-plugins/docker-buildx
+chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
 
 [ -d "$DIR/.git" ] || git clone --branch "$RAMA" "$REPO" "$DIR"
 git -C "$DIR" pull --ff-only
