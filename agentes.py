@@ -377,7 +377,12 @@ class HerramientaCorreoProveedor(BaseTool):
         if destinatario.strip().lower() not in proveedores_registrados():
             return f"Rechazado: {destinatario!r} no es un proveedor registrado. No se preparo nada."
         if not _una_vez("correo", destinatario.strip().lower()):
-            return "Ya hay un correo preparado para ese proveedor en este pedido. No se repite."
+            # Con el numero de operacion: sin el, el modelo reintentaba para conseguirlo.
+            previo = [op["id"] for op in pendientes.listar()
+                      if op["tipo"] == "correo" and op["destinatario"].lower() == destinatario.strip().lower()]
+            numero = f" (operacion #{previo[-1]})" if previo else ""
+            return (f"Ya hay un correo preparado para ese proveedor en este pedido{numero}. "
+                    "No se repite; usa ese numero.")
         op = pendientes.proponer_correo(destinatario.strip(), asunto, cuerpo)
         return (f"Correo preparado para {destinatario.strip()}, pendiente de aprobacion del "
                 f"dueño (operacion #{op}).")
@@ -613,6 +618,10 @@ def generar_orden_compra(producto_nombre: str, cantidad: int, proveedor_email: s
     aprobacion del dueño.
     """
     compras = crear_agentes()["compras"]
+    # Minimo privilegio: para esta tarea solo hace falta el correo. Con la tool
+    # de reposicion a mano, el agente intentaba ademas reponer (20 de 28 trazas),
+    # la guarda lo rechazaba y el dueño veia un «No se ejecuto» sin sentido.
+    compras.tools = [tool_enviar_correo]
     tarea = Task(
         description=(
             f"Redacta una orden de reposicion de {cantidad} unidades de "

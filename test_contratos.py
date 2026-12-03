@@ -130,3 +130,25 @@ def test_orden_de_compra_pide_salida_tipada(monkeypatch, base):
     agentes.generar_orden_compra("Taladro percutor", 7, "proveedor2@example.com")
     assert tareas[0].output_pydantic is contratos.ConfirmacionOrden
 
+
+def test_orden_de_compra_solo_con_la_herramienta_de_correo(monkeypatch, base):
+    import crewai
+
+    agentes_usados = []
+
+    def kickoff(self, *a, **k):
+        agentes_usados.extend(self.agents)
+        return type("R", (), {"pydantic": None})()
+
+    monkeypatch.setattr(crewai.Crew, "kickoff", kickoff)
+    agentes.generar_orden_compra("Taladro percutor", 7, "proveedor2@example.com")
+    assert [t.name for t in agentes_usados[0].tools] == ["preparar correo a proveedor"]
+
+
+def test_correo_repetido_devuelve_el_numero_de_la_operacion(base):
+    agentes.nueva_peticion(dueno=True)
+    correo = lambda: agentes.tool_enviar_correo.run(destinatario="proveedor2@example.com",
+                                                    asunto="Orden", cuerpo="x")
+    primero = correo()
+    op = primero.split("#")[1].rstrip(").")
+    assert f"(operacion #{op})" in correo()
