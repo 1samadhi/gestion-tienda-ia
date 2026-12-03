@@ -33,7 +33,7 @@ def base(tmp_path, monkeypatch):
 
 
 def _tool(t):
-    return getattr(t, "func", t)
+    return lambda *a, **k: t.run(*a, **k)
 
 
 def test_sin_sesion_las_herramientas_que_escriben_se_niegan(base):

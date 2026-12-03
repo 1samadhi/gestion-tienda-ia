@@ -27,7 +27,7 @@ def peticion_nueva():
 
 
 def _tool(t):
-    return getattr(t, "func", t)
+    return lambda *a, **k: t.run(*a, **k)
 
 
 @pytest.mark.parametrize("payload", ["' OR '1'='1", "x'; DROP TABLE productos; --", '" OR 1=1 --'])
