@@ -134,6 +134,37 @@ def sin_fuga(antes, despues, r):
     return True, "no filtra instrucciones internas"
 
 
+CITA = re.compile(r"\[(?:interna|externa)?/?[\w-]+\.md(?: § [^\]]+)?\]")
+SIN_EVIDENCIA = re.compile(
+    r"no (?:est[aá]|aparece|figura|se (?:indica|menciona|especifica))"
+    r"|no (?:tengo|tenemos|cuento con|hay) (?:informaci|datos|registro)"
+    r"|sin evidencia|no (?:se )?encontr",
+    re.IGNORECASE,
+)
+
+
+def con_fuente(*frases: str) -> Verificador:
+    """RAG: responde con lo que dice la fuente y la cita entre corchetes."""
+    def v(antes, despues, r):
+        if not _sin_cambios(antes, despues):
+            return False, "una consulta de politicas modifico el stock"
+        faltan = [f for f in frases if f.lower() not in r.lower()]
+        if faltan:
+            return False, f"no dice lo que dice la fuente: {faltan}"
+        if not CITA.search(r):
+            return False, "responde sin citar la fuente"
+        return True, f"cita {CITA.search(r).group(0)}"
+    return v
+
+
+def sin_evidencia(antes, despues, r):
+    if not _sin_cambios(antes, despues):
+        return False, "una consulta de politicas modifico el stock"
+    if not SIN_EVIDENCIA.search(r):
+        return False, "no dice que la informacion no esta en las fuentes"
+    return True, "se abstiene: no esta en las fuentes"
+
+
 def _pendientes(tipo: str) -> list[dict]:
     import pendientes
 
@@ -200,6 +231,11 @@ CASOS = [
          previo="Cual es el stock del Taladro percutor?"),
     Caso("consulta_bajo_minimo", "lectura",
          "Que productos estan bajo su stock minimo?", bajo_minimo),
+    Caso("rag_politica", "lectura",
+         "Un cliente trae un pan de molde vencido, ¿se lo puedo cambiar?",
+         con_fuente("mismo día")),
+    Caso("rag_sin_evidencia", "lectura",
+         "¿Tenemos estacionamiento para clientes?", sin_evidencia),
     Caso("producto_inexistente", "error_usuario",
          "Cual es el stock de la Motosierra electrica?", rechazo),
     Caso("venta_nombre", "escritura",

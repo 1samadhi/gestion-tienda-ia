@@ -1217,6 +1217,7 @@ name = "gestion-tienda-ia"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "chromadb" },
     { name = "crewai", extra = ["litellm"] },
     { name = "google-api-python-client" },
     { name = "google-auth-oauthlib" },
@@ -1232,6 +1233,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "chromadb", specifier = ">=1.5" },
     { name = "crewai", extras = ["litellm"], specifier = ">=1.15.0" },
     { name = "google-api-python-client", specifier = ">=2.140.0" },
     { name = "google-auth-oauthlib", specifier = ">=1.2.0" },

@@ -15,13 +15,14 @@ flowchart LR
   M --> V[Ventas]
   V -- "stock ≤ mínimo" --> C[Compras]
   I & V & C --> DB[(SQLite)]
+  I --> RAG[(Índice Chroma<br/>políticas · fichas · SERNAC)]
   C --> G[Gmail]
   M & I & V & C --> LLM[Groq]
 ```
 
 | Rol | Puede |
 |---|---|
-| Inventario | leer stock, bajo mínimo, historial |
+| Inventario | leer stock, bajo mínimo, historial; dudas de políticas y garantías (RAG) |
 | Ventas | registrar ventas |
 | Compras | proponer reposiciones y correos a proveedores |
 | Manager | solo delegar |
@@ -44,6 +45,31 @@ flowchart TD
 ```
 
 Cada etapa queda como evento en la traza: duración, tokens, modelo y estado.
+
+## RAG: políticas, fichas y garantía legal
+
+| | |
+|---|---|
+| Fuente interna | `conocimiento/interna/`: políticas de la tienda y fichas de productos |
+| Fuente externa | `conocimiento/externa/`: garantía legal, extracto del [SERNAC](https://www.sernac.cl/portal/618/w3-propertyvalue-8062.html) |
+| Índice vectorial | Chroma persistido en `.indice_rag/`, distancia coseno |
+| Embeddings | `paraphrase-multilingual-MiniLM-L12-v2`, local (Groq no ofrece embeddings) |
+| Chunking | por sección `##`; secciones largas en ventanas de `CHUNK_SIZE=600` con `CHUNK_OVERLAP=100` |
+| Recuperación | `TOP_K=3` (máx. 5), filtro por metadato `origen`, búsqueda híbrida: similitud ≥ 0,30 y un término en común |
+| Abstención | sin fragmento relevante la tool responde `SIN EVIDENCIA` y el agente lo dice |
+| Citas | bajo la respuesta, sacadas de la traza (metadatos del índice), no del texto del modelo |
+| Ingesta | solo `.md` de esas dos carpetas, `origen` declarado, SHA-256 por documento, fragmentos con inyección se descartan |
+
+```bash
+uv run python rag.py --reindexar
+uv run python rag.py "¿puedo cambiar un pan vencido?"   # 0 tokens
+```
+
+El modelo de embeddings se eligió midiendo: con `all-MiniLM-L6-v2` (solo inglés)
+«¿cuál es la capital de Francia?» puntuaba igual que una pregunta válida y no
+había umbral posible. Límite conocido: una pregunta fuera de las fuentes que
+comparte palabras con una política («informe de ventas» ↔ «Reposición de stock»)
+recupera ese fragmento; el agente igual responde que no tiene el informe.
 
 ## Instalar
 
@@ -132,6 +158,7 @@ la validación en las tools. Detalle: `SEGURIDAD-OWASP.md`.
 | Archivo | Qué es |
 |---|---|
 | `agentes.py` | roles, tools, manager, fallback de modelos |
+| `rag.py`, `conocimiento/` | índice vectorial, chunking, búsqueda con citas y abstención |
 | `stock.py`, `db.py` | dominio en Python puro, sin LLM |
 | `pendientes.py` | acciones que esperan aprobación del dueño |
 | `dashboard.py` | agregaciones del tablero (página Observabilidad) |

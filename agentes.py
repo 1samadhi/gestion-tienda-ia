@@ -22,10 +22,12 @@ import time
 
 import litellm
 from crewai import LLM, Agent, Crew, Process, Task
-from crewai.tools import tool
+from crewai.tools import BaseTool, tool
 from dotenv import load_dotenv
+from pydantic import BaseModel
 
 import pendientes
+import rag
 from guardrails import dato_seguro
 from stock import (
     consultar_stock,
@@ -338,6 +340,30 @@ def tool_enviar_correo(destinatario: str, asunto: str, cuerpo: str) -> str:
     return f"Correo preparado para {destinatario.strip()}, pendiente de aprobacion del dueño (operacion #{op})."
 
 
+class HerramientaConocimiento(BaseTool):
+    """RAG: políticas y fichas de la tienda (interna) y garantía legal del
+    SERNAC (externa). Devuelve fragmentos con su cita o una abstención."""
+
+    name: str = "consultar politicas y fichas"
+    description: str = (
+        "Busca en las políticas de la tienda, las fichas de productos y la garantía legal "
+        "del SERNAC. Úsala para cambios, devoluciones, garantías, horario, plazos de "
+        "proveedores o características y cuidados de un producto. No sirve para stock."
+    )
+    args_schema: type[BaseModel] = rag.ConsultaConocimiento
+
+    def _run(self, pregunta: str, origen: str = "todas") -> str:
+        consulta = rag.ConsultaConocimiento(pregunta=pregunta, origen=origen)
+        resultado = rag.indice().buscar(
+            consulta.pregunta, top_k=rag.TOP_K,
+            origen=None if consulta.origen == "todas" else consulta.origen,
+        )
+        return rag.formatear_para_agente(resultado)
+
+
+tool_conocimiento = HerramientaConocimiento()
+
+
 # --- Agentes ------------------------------------------------------------
 
 def crear_agentes() -> dict[str, Agent]:
@@ -345,9 +371,15 @@ def crear_agentes() -> dict[str, Agent]:
 
     inventario = Agent(
         role="Encargado de inventario",
-        goal="Informar el estado del stock con precision, sin modificar nada",
-        backstory="Solo consultas. Nunca decides ventas ni compras.",
-        tools=[tool_consultar_stock, tool_bajo_minimo, tool_historial_producto],
+        goal=("Informar el estado del stock y responder dudas de políticas, garantías "
+              "y productos con la fuente citada, sin modificar nada"),
+        backstory=(
+            "Solo consultas. Nunca decides ventas ni compras. Para políticas, garantías "
+            "o fichas usas la herramienta de conocimiento y citas la fuente entre "
+            "corchetes; si responde SIN EVIDENCIA, dices que no está en las fuentes."
+        ),
+        tools=[tool_consultar_stock, tool_bajo_minimo, tool_historial_producto,
+               tool_conocimiento],
         llm=llm,
         max_iter=6,
         verbose=False,
@@ -390,7 +422,9 @@ LARGO_TURNO = 300
 INDICACIONES = (
     "Si el pedido no es una consulta u operacion de la tienda, o no se entiende,\n"
     "responde en una frase que puedes hacer (consultar stock, vender, reponer,\n"
-    "preparar correos a proveedores) y pide un ejemplo, sin delegar.\n"
+    "preparar correos a proveedores, responder dudas de políticas y garantías)\n"
+    "y pide un ejemplo, sin delegar.\n"
+    "Si la respuesta usa políticas, fichas o el SERNAC, conserva la cita entre corchetes.\n"
     "No inventes pasos, documentos ni funciones que las herramientas no tienen."
 )
 
@@ -449,7 +483,9 @@ def crear_crew(mensaje: str, conversacion_id: str = "default",
         goal="Delegar cada tarea al único rol que tiene la herramienta correcta",
         backstory=(
             "No ejecutas tareas tu mismo, solo delegas. Las ventas van al "
-            "Vendedor. Las consultas de stock van al Encargado de inventario. "
+            "Vendedor. Las consultas de stock, y las dudas de políticas, garantías, "
+            "cambios, devoluciones o características de productos, van al Encargado "
+            "de inventario. "
             "Las reposiciones y correos a proveedores van al Encargado de compras."
         ),
         allow_delegation=True,
