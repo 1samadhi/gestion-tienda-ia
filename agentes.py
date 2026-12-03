@@ -29,6 +29,7 @@ from pydantic import BaseModel
 import pendientes
 import rag
 from contratos import (
+    ConfirmacionOrden,
     ConsultaConocimientoArgs,
     ConsultaStockArgs,
     CorreoArgs,
@@ -619,12 +620,36 @@ def generar_orden_compra(producto_nombre: str, cantidad: int, proveedor_email: s
             f"preparada con la herramienta de correo. Es obligatorio usar la "
             f"herramienta, no basta con redactar el texto."
         ),
-        expected_output="Confirmacion de que el correo quedo preparado, con su numero de operacion.",
+        expected_output=(
+            "JSON con `operacion` (el numero que devolvio la herramienta), "
+            "`destinatario` y `resumen` (una linea)."
+        ),
+        output_pydantic=ConfirmacionOrden,
         agent=compras,
     )
     crew = Crew(agents=[compras], tasks=[tarea], max_rpm=MAX_RPM,
                 verbose=os.getenv("CREW_VERBOSE", "").lower() == "true")
-    return str(crew.kickoff())
+    resultado = crew.kickoff()
+    return verificar_orden(getattr(resultado, "pydantic", None), proveedor_email)
+
+
+def verificar_orden(confirmacion, proveedor_email: str) -> str:
+    """Valida la salida estructurada de Compras contra la base.
+
+    El modelo puede decir «operacion #7» sin haber usado la herramienta, o con
+    otro numero: lo que se informa sale de la tabla de pendientes.
+    """
+    correos = [op for op in pendientes.listar()
+               if op["tipo"] == "correo" and op["destinatario"].lower() == proveedor_email.lower()]
+    try:
+        dicha = ConfirmacionOrden.model_validate(confirmacion).operacion if confirmacion else None
+    except ValueError:
+        dicha = None
+    real = next((op for op in correos if op["id"] == dicha), None) or (correos[-1] if correos else None)
+    if real is None:
+        return ("No quedo preparada la orden al proveedor: la herramienta de correo no se uso. "
+                "Hay que prepararla a mano.")
+    return f"correo a {real['destinatario']} pendiente de aprobacion del dueño (operacion #{real['id']})."
 
 
 if __name__ == "__main__":

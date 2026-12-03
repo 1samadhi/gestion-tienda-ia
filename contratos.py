@@ -54,3 +54,17 @@ class ConsultaConocimientoArgs(_Args):
                           description="Duda sobre políticas, garantías o características de un producto")
     origen: Literal["interna", "externa", "todas"] = Field(
         default="todas", description="interna = políticas y fichas de la tienda; externa = SERNAC")
+
+
+# --- Salidas estructuradas del modelo ------------------------------------------
+
+class ConfirmacionOrden(BaseModel):
+    """Lo que el agente de Compras devuelve al preparar una orden (output_pydantic).
+
+    Es una afirmación del modelo: el número de operación se contrasta con la
+    tabla de pendientes antes de mostrarlo (`agentes.verificar_orden`).
+    """
+
+    operacion: int = Field(gt=0, description="Número de operación que devolvió la herramienta de correo")
+    destinatario: str = Field(max_length=120, description="Correo al que quedó preparada la orden")
+    resumen: str = Field(default="", max_length=300, description="Una línea con lo que se pidió")
