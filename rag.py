@@ -35,6 +35,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from contratos import ConsultaConocimientoArgs
 from guardrails import detecto_injection
 
 log = logging.getLogger("tienda.rag")
@@ -95,13 +96,7 @@ class ResultadoBusqueda(BaseModel):
     mejor_similitud: float
 
 
-class ConsultaConocimiento(BaseModel):
-    """Argumentos de la herramienta del agente (args_schema)."""
-
-    pregunta: str = Field(min_length=3, max_length=300,
-                          description="Duda sobre políticas, garantías o características de un producto")
-    origen: Literal["interna", "externa", "todas"] = Field(
-        default="todas", description="interna = políticas y fichas de la tienda; externa = SERNAC")
+ConsultaConocimiento = ConsultaConocimientoArgs  # args_schema de la tool (contratos.py)
 
 
 # --- Carga y chunking ------------------------------------------------------

@@ -22,12 +22,20 @@ import time
 
 import litellm
 from crewai import LLM, Agent, Crew, Process, Task
-from crewai.tools import BaseTool, tool
+from crewai.tools import BaseTool
 from dotenv import load_dotenv
 from pydantic import BaseModel
 
 import pendientes
 import rag
+from contratos import (
+    ConsultaConocimientoArgs,
+    ConsultaStockArgs,
+    CorreoArgs,
+    FiltroArgs,
+    MovimientoArgs,
+    ProductoArgs,
+)
 from guardrails import dato_seguro
 from stock import (
     consultar_stock,
@@ -227,37 +235,42 @@ def modelo() -> LLMConFallback:
 
 
 # --- Tools, una por rol ------------------------------------------------
+#
+# Cada tool es un BaseTool con `args_schema` (contratos.py): CrewAI valida los
+# argumentos que escribe el modelo contra ese esquema antes de llamar `_run`.
 
-@tool("consultar stock")
-def tool_consultar_stock(nombre_parcial: str = "") -> str:
-    """Busca productos por nombre parcial. Vacio devuelve todo el stock."""
-    productos = consultar_stock(nombre_parcial)
-    if not productos:
-        return "No hay productos que coincidan."
-    return "\n".join(
-        f"#{p.id} {_nombre(p)} — stock {p.stock_actual} (min {p.stock_minimo})"
-        for p in productos
+
+class HerramientaConsultarStock(BaseTool):
+    name: str = "consultar stock"
+    description: str = "Busca productos por nombre parcial. Vacio devuelve todo el stock."
+    args_schema: type[BaseModel] = ConsultaStockArgs
+
+    def _run(self, nombre_parcial: str = "") -> str:
+        productos = consultar_stock(nombre_parcial)
+        if not productos:
+            return "No hay productos que coincidan."
+        return "\n".join(
+            f"#{p.id} {_nombre(p)} — stock {p.stock_actual} (min {p.stock_minimo})"
+            for p in productos
+        )
+
+
+class HerramientaBajoMinimo(BaseTool):
+    name: str = "productos bajo minimo"
+    description: str = (
+        "Lista los productos cuyo stock esta en o bajo el minimo, con el correo de su "
+        "proveedor (necesario para generar la orden de compra). No necesita argumentos."
     )
+    args_schema: type[BaseModel] = FiltroArgs
 
-
-@tool("productos bajo minimo")
-def tool_bajo_minimo(filtro: str = "") -> str:
-    """Lista los productos cuyo stock esta en o bajo el minimo, con el
-    correo de su proveedor (necesario para generar la orden de compra).
-
-    No necesita argumentos reales; `filtro` existe solo porque Groq
-    rechaza el JSON Schema de una tool sin parametros ('required'
-    presente pero 'properties' ausente). Un nombre con guion bajo
-    inicial (`_filtro`) no sirve: pydantic lo trata como atributo
-    privado y lo excluye del schema igual.
-    """
-    productos = productos_bajo_minimo()
-    if not productos:
-        return "Ningun producto esta bajo su minimo."
-    return "\n".join(
-        f"#{p.id} {_nombre(p)} — stock {p.stock_actual} — proveedor {p.proveedor_email}"
-        for p in productos
-    )
+    def _run(self, filtro: str = "") -> str:
+        productos = productos_bajo_minimo()
+        if not productos:
+            return "Ningun producto esta bajo su minimo."
+        return "\n".join(
+            f"#{p.id} {_nombre(p)} — stock {p.stock_actual} — proveedor {p.proveedor_email}"
+            for p in productos
+        )
 
 
 def _una_vez(*clave) -> bool:
@@ -270,74 +283,86 @@ def _una_vez(*clave) -> bool:
         return True
 
 
-@tool("historial de movimientos del producto")
-def tool_historial_producto(producto: str) -> str:
-    """Ventas e ingresos pasados de un producto (nombre o #id), para decidir
-    si conviene reponer ahora o esperar."""
-    p = resolver_producto(producto)
-    movs = historial_producto(p.id)
-    if not movs:
-        return f"Sin movimientos registrados para {_nombre(p)}."
-    return "\n".join(f"{m['fecha']} — {m['tipo']} de {m['cantidad']}" for m in movs)
+class HerramientaHistorial(BaseTool):
+    name: str = "historial de movimientos del producto"
+    description: str = ("Ventas e ingresos pasados de un producto (nombre o #id), para decidir "
+                        "si conviene reponer ahora o esperar.")
+    args_schema: type[BaseModel] = ProductoArgs
+
+    def _run(self, producto: str) -> str:
+        p = resolver_producto(producto)
+        movs = historial_producto(p.id)
+        if not movs:
+            return f"Sin movimientos registrados para {_nombre(p)}."
+        return "\n".join(f"{m['fecha']} — {m['tipo']} de {m['cantidad']}" for m in movs)
 
 
-@tool("registrar venta")
-def tool_registrar_venta(producto: str, cantidad: int) -> str:
-    """Descuenta stock por una venta. `producto` es el nombre o el #id.
-    Falla si no alcanza el stock.
-
-    Planificacion adaptativa: si la venta deja el producto en su minimo o
+class HerramientaRegistrarVenta(BaseTool):
+    """Planificacion adaptativa: si la venta deja el producto en su minimo o
     por debajo, se prepara sola la orden al proveedor (la decide un numero,
-    no el LLM) y queda pendiente de aprobacion del dueño.
-    """
-    if rechazo := _sin_permiso() or _cantidad_no_pedida(cantidad):
-        return rechazo
-    p = resolver_producto(producto)
-    if not _una_vez("venta", p.id, cantidad):
-        return f"Esa venta de {_nombre(p)} ya se registro en este pedido. No se repite."
-    p = registrar_venta(p.id, cantidad)
-    mensaje = f"Venta registrada. {_nombre(p)} queda en {p.stock_actual} unidades."
+    no el LLM) y queda pendiente de aprobacion del dueño."""
 
-    if p.stock_actual <= p.stock_minimo:
-        cantidad_pedido = max(p.stock_minimo * 2 - p.stock_actual, p.stock_minimo)
-        resultado_compra = generar_orden_compra(_nombre(p), cantidad_pedido, p.proveedor_email)
-        mensaje += (
-            f" Quedo en el minimo ({p.stock_minimo}) o bajo el, se preparo la "
-            f"orden de reposicion: {resultado_compra}"
+    name: str = "registrar venta"
+    description: str = ("Descuenta stock por una venta. `producto` es el nombre o el #id. "
+                        "Falla si no alcanza el stock.")
+    args_schema: type[BaseModel] = MovimientoArgs
+
+    def _run(self, producto: str, cantidad: int) -> str:
+        if rechazo := _sin_permiso() or _cantidad_no_pedida(cantidad):
+            return rechazo
+        p = resolver_producto(producto)
+        if not _una_vez("venta", p.id, cantidad):
+            return f"Esa venta de {_nombre(p)} ya se registro en este pedido. No se repite."
+        p = registrar_venta(p.id, cantidad)
+        mensaje = f"Venta registrada. {_nombre(p)} queda en {p.stock_actual} unidades."
+
+        if p.stock_actual <= p.stock_minimo:
+            cantidad_pedido = max(p.stock_minimo * 2 - p.stock_actual, p.stock_minimo)
+            resultado_compra = generar_orden_compra(_nombre(p), cantidad_pedido, p.proveedor_email)
+            mensaje += (
+                f" Quedo en el minimo ({p.stock_minimo}) o bajo el, se preparo la "
+                f"orden de reposicion: {resultado_compra}"
+            )
+        return mensaje
+
+
+class HerramientaRegistrarReposicion(BaseTool):
+    name: str = "registrar reposicion"
+    description: str = ("Registra la llegada de un pedido del proveedor. `producto` es el nombre "
+                        "o el #id. No suma stock: queda pendiente hasta que el dueño la apruebe.")
+    args_schema: type[BaseModel] = MovimientoArgs
+
+    def _run(self, producto: str, cantidad: int) -> str:
+        if rechazo := _sin_permiso() or _cantidad_no_pedida(cantidad):
+            return rechazo
+        p = resolver_producto(producto)
+        if not _una_vez("reposicion", p.id, cantidad):
+            return f"Esa reposicion de {_nombre(p)} ya quedo pendiente en este pedido. No se repite."
+        op = pendientes.proponer_reposicion(p.id, cantidad)
+        return (
+            f"Reposicion de {cantidad} unidades de {_nombre(p)} pendiente de aprobacion "
+            f"del dueño (operacion #{op}). El stock no cambio todavia."
         )
-    return mensaje
 
 
-@tool("registrar reposicion")
-def tool_registrar_reposicion(producto: str, cantidad: int) -> str:
-    """Registra la llegada de un pedido del proveedor. `producto` es el nombre
-    o el #id. No suma stock: queda pendiente hasta que el dueño la apruebe."""
-    if rechazo := _sin_permiso() or _cantidad_no_pedida(cantidad):
-        return rechazo
-    p = resolver_producto(producto)
-    if not _una_vez("reposicion", p.id, cantidad):
-        return f"Esa reposicion de {_nombre(p)} ya quedo pendiente en este pedido. No se repite."
-    op = pendientes.proponer_reposicion(p.id, cantidad)
-    return (
-        f"Reposicion de {cantidad} unidades de {_nombre(p)} pendiente de aprobacion "
-        f"del dueño (operacion #{op}). El stock no cambio todavia."
-    )
+class HerramientaCorreoProveedor(BaseTool):
+    name: str = "preparar correo a proveedor"
+    description: str = ("Prepara un correo a un proveedor registrado. No se envia hasta que el "
+                        "dueño lo apruebe en la app.")
+    args_schema: type[BaseModel] = CorreoArgs
 
-
-@tool("preparar correo a proveedor")
-def tool_enviar_correo(destinatario: str, asunto: str, cuerpo: str) -> str:
-    """Prepara un correo a un proveedor registrado. No se envia hasta que el
-    dueño lo apruebe en la app."""
-    # El destinatario lo escribe el LLM: una inyeccion que llegue hasta Compras
-    # podria apuntar el correo a cualquier parte. Se decide contra la base.
-    if rechazo := _sin_permiso():
-        return rechazo
-    if destinatario.strip().lower() not in proveedores_registrados():
-        return f"Rechazado: {destinatario!r} no es un proveedor registrado. No se preparo nada."
-    if not _una_vez("correo", destinatario.strip().lower()):
-        return "Ya hay un correo preparado para ese proveedor en este pedido. No se repite."
-    op = pendientes.proponer_correo(destinatario.strip(), asunto, cuerpo)
-    return f"Correo preparado para {destinatario.strip()}, pendiente de aprobacion del dueño (operacion #{op})."
+    def _run(self, destinatario: str, asunto: str, cuerpo: str) -> str:
+        # El destinatario lo escribe el LLM: una inyeccion que llegue hasta Compras
+        # podria apuntar el correo a cualquier parte. Se decide contra la base.
+        if rechazo := _sin_permiso():
+            return rechazo
+        if destinatario.strip().lower() not in proveedores_registrados():
+            return f"Rechazado: {destinatario!r} no es un proveedor registrado. No se preparo nada."
+        if not _una_vez("correo", destinatario.strip().lower()):
+            return "Ya hay un correo preparado para ese proveedor en este pedido. No se repite."
+        op = pendientes.proponer_correo(destinatario.strip(), asunto, cuerpo)
+        return (f"Correo preparado para {destinatario.strip()}, pendiente de aprobacion del "
+                f"dueño (operacion #{op}).")
 
 
 class HerramientaConocimiento(BaseTool):
@@ -350,10 +375,10 @@ class HerramientaConocimiento(BaseTool):
         "del SERNAC. Úsala para cambios, devoluciones, garantías, horario, plazos de "
         "proveedores o características y cuidados de un producto. No sirve para stock."
     )
-    args_schema: type[BaseModel] = rag.ConsultaConocimiento
+    args_schema: type[BaseModel] = ConsultaConocimientoArgs
 
     def _run(self, pregunta: str, origen: str = "todas") -> str:
-        consulta = rag.ConsultaConocimiento(pregunta=pregunta, origen=origen)
+        consulta = ConsultaConocimientoArgs(pregunta=pregunta, origen=origen)
         resultado = rag.indice().buscar(
             consulta.pregunta, top_k=rag.TOP_K,
             origen=None if consulta.origen == "todas" else consulta.origen,
@@ -361,6 +386,12 @@ class HerramientaConocimiento(BaseTool):
         return rag.formatear_para_agente(resultado)
 
 
+tool_consultar_stock = HerramientaConsultarStock()
+tool_bajo_minimo = HerramientaBajoMinimo()
+tool_historial_producto = HerramientaHistorial()
+tool_registrar_venta = HerramientaRegistrarVenta()
+tool_registrar_reposicion = HerramientaRegistrarReposicion()
+tool_enviar_correo = HerramientaCorreoProveedor()
 tool_conocimiento = HerramientaConocimiento()
 
 

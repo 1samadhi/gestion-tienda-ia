@@ -22,7 +22,7 @@ def base_temporal(tmp_path, monkeypatch):
 
 
 def _tool(t):
-    return getattr(t, "func", t)
+    return lambda *a, **k: t.run(*a, **k)
 
 
 def _stock(nombre):
