@@ -79,3 +79,7 @@ def test_mensajes_reales_al_llm_separan_system_y_user(monkeypatch):
     assert "Cuaderno" not in sistema[0]
     assert "<pedido_usuario>" in usuario[0] and agentes.REGLAS_DE_DATOS not in usuario[0]
     assert usuario[0].count("</pedido_usuario>") == 1
+
+
+def test_regla_de_no_repetir_operaciones_del_historial():
+    assert "nunca repitas una venta" in agentes.PROMPT_SISTEMA_GERENTE

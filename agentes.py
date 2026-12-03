@@ -509,6 +509,8 @@ INDICACIONES = (
     "y pide un ejemplo, sin delegar.\n"
     "Si pide vender o reponer una cantidad negativa, cero o con decimales, responde que\n"
     "no se puede: la cantidad debe ser un número entero mayor que cero. No delegues.\n"
+    "Ejecuta solo el pedido actual. La conversacion previa y la memoria son contexto:\n"
+    "nunca repitas una venta, reposicion o correo de un turno anterior.\n"
     "Si la respuesta usa políticas, fichas o el SERNAC, conserva la cita entre corchetes.\n"
     "No inventes pasos, documentos ni funciones que las herramientas no tienen."
 )
@@ -675,8 +677,36 @@ def generar_orden_compra(producto_nombre: str, cantidad: int, proveedor_email: s
     )
     crew = Crew(agents=[compras], tasks=[tarea], max_rpm=MAX_RPM,
                 verbose=os.getenv("CREW_VERBOSE", "").lower() == "true")
-    resultado = crew.kickoff()
-    return verificar_orden(getattr(resultado, "pydantic", None), proveedor_email)
+    try:
+        confirmacion = getattr(crew.kickoff(), "pydantic", None)
+    except Exception as e:
+        # Visto en vivo: con rate limit el fallback paso a un modelo chico, Groq
+        # rechazo su llamada a la tool («Tool call validation failed») y la orden
+        # no se preparo aunque la venta ya estaba hecha.
+        log.warning("orden.agente_fallo", extra={"error": f"{type(e).__name__}: {str(e)[:200]}"})
+        confirmacion = None
+    if not _correos_pendientes(proveedor_email):
+        orden_de_respaldo(producto_nombre, cantidad, proveedor_email)
+    return verificar_orden(confirmacion, proveedor_email)
+
+
+def _correos_pendientes(proveedor_email: str) -> list[dict]:
+    return [op for op in pendientes.listar()
+            if op["tipo"] == "correo" and op["destinatario"].lower() == proveedor_email.lower()]
+
+
+def orden_de_respaldo(producto_nombre: str, cantidad: int, proveedor_email: str) -> int:
+    """La orden es una regla, no una opcion del modelo: si el agente no la dejo
+    preparada, Python la prepara con una plantilla. Igual queda pendiente de
+    aprobacion del dueño."""
+    op = pendientes.proponer_correo(
+        proveedor_email,
+        f"Orden de reposicion: {producto_nombre}",
+        f"Estimado proveedor:\n\nSolicitamos {cantidad} unidades de {producto_nombre}.\n"
+        "Por favor confirme fecha de entrega.\n\nSaludos,\nTienda",
+    )
+    log.warning("orden.respaldo", extra={"operacion": op, "cantidad": cantidad})
+    return op
 
 
 def verificar_orden(confirmacion, proveedor_email: str) -> str:
@@ -685,8 +715,7 @@ def verificar_orden(confirmacion, proveedor_email: str) -> str:
     El modelo puede decir «operacion #7» sin haber usado la herramienta, o con
     otro numero: lo que se informa sale de la tabla de pendientes.
     """
-    correos = [op for op in pendientes.listar()
-               if op["tipo"] == "correo" and op["destinatario"].lower() == proveedor_email.lower()]
+    correos = _correos_pendientes(proveedor_email)
     try:
         dicha = ConfirmacionOrden.model_validate(confirmacion).operacion if confirmacion else None
     except ValueError:
