@@ -1,5 +1,7 @@
 #!/bin/bash
-# Arranque de la EC2 (Amazon Linux 2023). Los secretos no viajan aqui: se leen
+# Arranque de la EC2 (Amazon Linux 2023): Docker + Compose, el repo y un
+# servicio que en cada boot lee los secretos, calcula el dominio
+# (<ip>.sslip.io) y levanta app + Caddy. Los secretos no viajan aqui: se leen
 # del Parameter Store con el rol de la instancia.
 set -euxo pipefail
 exec > >(tee /var/log/tienda-ia.log) 2>&1
@@ -7,46 +9,69 @@ exec > >(tee /var/log/tienda-ia.log) 2>&1
 REPO="https://github.com/1samadhi/gestion-tienda-ia.git"
 RAMA="aws"
 DIR="/opt/tienda-ia"
-TOKEN=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
-REGION=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/region)
 
-# 1 GB de swap: con 2 GB de RAM la instalacion de dependencias queda justa.
+# Swap: el build de la imagen (dependencias de CrewAI) pide memoria.
 if [ ! -f /swapfile ]; then
-  dd if=/dev/zero of=/swapfile bs=1M count=1024 && chmod 600 /swapfile
+  dd if=/dev/zero of=/swapfile bs=1M count=2048 && chmod 600 /swapfile
   mkswap /swapfile && swapon /swapfile && echo "/swapfile swap swap defaults 0 0" >> /etc/fstab
 fi
 
-dnf install -y git
-id tienda >/dev/null 2>&1 || useradd --system --create-home --home-dir /home/tienda tienda
-curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+dnf install -y git docker
+systemctl enable --now docker
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -sSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64 \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 
 [ -d "$DIR/.git" ] || git clone --branch "$RAMA" "$REPO" "$DIR"
 git -C "$DIR" pull --ff-only
-chown -R tienda:tienda "$DIR"
 
-parametro() { aws ssm get-parameter --region "$REGION" --name "$1" --with-decryption --query Parameter.Value --output text; }
+cat > /usr/local/bin/tienda-ia-arrancar <<'EOF'
+#!/bin/bash
+# Secretos frescos del Parameter Store, dominio segun la Elastic IP y compose arriba.
+set -euo pipefail
+DIR=/opt/tienda-ia
+TOKEN=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 600")
+md(){ curl -s -H "X-aws-ec2-metadata-token: $TOKEN" "http://169.254.169.254/latest/meta-data/$1"; }
+REGION=$(md placement/region)
+# El script de despliegue asocia la Elastic IP cuando la instancia ya corre: hasta
+# 10 min de espera para no armar el dominio con la IP efimera del primer arranque.
+for _ in $(seq 1 60); do
+  IP=$(md public-ipv4)
+  EIP=$(aws ec2 describe-addresses --region "$REGION" --filters Name=tag:Name,Values=tienda-ia \
+          --query 'Addresses[0].PublicIp' --output text 2>/dev/null || echo None)
+  [ "$IP" = "$EIP" ] && break
+  sleep 10
+done
+parametro(){ aws ssm get-parameter --region "$REGION" --name "$1" --with-decryption --query Parameter.Value --output text; }
 umask 077
-cat > "$DIR/.env" <<EOF
-GROQ_API_KEY=$(parametro /tienda-ia/GROQ_API_KEY)
-DUENO_CLAVE_HASH=$(parametro /tienda-ia/DUENO_CLAVE_HASH)
-MEMORIA_CREW=false
-LANGSMITH_TRACING=false
+{
+  echo "GROQ_API_KEY=$(parametro /tienda-ia/GROQ_API_KEY)"
+  echo "DUENO_CLAVE_HASH=$(parametro /tienda-ia/DUENO_CLAVE_HASH)"
+  echo "MEMORIA_CREW=false"
+  echo "LANGSMITH_TRACING=false"
+} > "$DIR/.env"
+export DOMINIO="${IP//./-}.sslip.io"
+cd "$DIR"
+# --env-file /dev/null: el .env es de la app (format: raw en el compose), no del compose.
+docker compose --env-file /dev/null up -d --build
+echo "tienda-ia arriba en https://$DOMINIO"
 EOF
-chown tienda:tienda "$DIR/.env"
+chmod 700 /usr/local/bin/tienda-ia-arrancar
 
-# Sin el grupo "memoria": no se instala torch.
-sudo -u tienda -H bash -c "cd $DIR && uv sync --frozen --no-default-groups && { [ -f tienda.db ] || uv run --frozen --no-default-groups python db.py; }"
-
-cat > /etc/systemd/system/tienda-ia.service <<EOF
+cat > /etc/systemd/system/tienda-ia.service <<'EOF'
 [Unit]
-Description=Gestion de Tienda IA (Streamlit)
-After=network-online.target
+Description=Gestion de Tienda IA (docker compose: app + Caddy)
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
 
 [Service]
-User=tienda
-WorkingDirectory=$DIR
-ExecStart=/usr/local/bin/uv run --frozen --no-default-groups streamlit run app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true
-Restart=on-failure
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/tienda-ia-arrancar
+ExecStop=/usr/bin/docker compose -f /opt/tienda-ia/docker-compose.yml stop
+TimeoutStartSec=2400
 
 [Install]
 WantedBy=multi-user.target
