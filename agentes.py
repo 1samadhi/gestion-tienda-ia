@@ -38,6 +38,7 @@ from contratos import (
     ProductoArgs,
 )
 from guardrails import dato_seguro
+from registro import log_de, mostrar
 from stock import (
     consultar_stock,
     historial_producto,
@@ -54,6 +55,7 @@ def _nombre(p) -> str:
     return dato_seguro(p.nombre, f"[producto #{p.id}: nombre con instrucciones, omitido]")
 
 load_dotenv()
+log = log_de("tienda.agentes")
 
 # Observabilidad (opcional, no rompe nada si no hay key): litellm manda cada
 # llamada real a Groq a LangSmith -- input/output completo (el "thinking"),
@@ -185,10 +187,12 @@ class LLMConFallback(LLMGroq):
             for modelo_intento in MODELOS_FALLBACK:
                 with _lock:
                     if _peticion["tokens"] >= PRESUPUESTO_TOKENS:
+                        log.error("tope.tokens", extra={"tope": PRESUPUESTO_TOKENS})
                         raise PresupuestoAgotado(
                             f"Se alcanzo el tope de {PRESUPUESTO_TOKENS} tokens para este mensaje"
                         )
                     if _peticion["limites"] >= MAX_LIMITES:
+                        log.error("tope.rate_limits", extra={"tope": MAX_LIMITES})
                         raise PresupuestoAgotado(
                             f"Groq rechazo {MAX_LIMITES} llamadas por limite en este mensaje"
                         )
@@ -204,6 +208,7 @@ class LLMConFallback(LLMGroq):
                         _peticion["limites"] += 1
                     _avisar(rol, modelo_intento, inicio, "rate_limit", antes, self._token_usage, str(e))
                     errores.append(f"{modelo_intento}: rate limit")
+                    log.warning("llm.fallback", extra={"modelo": modelo_intento, "motivo": "rate limit"})
                     espera = _espera_sugerida(e)
                     continue
                 except Exception as e:
@@ -663,5 +668,5 @@ def verificar_orden(confirmacion, proveedor_email: str) -> str:
 
 if __name__ == "__main__":
     crew = crear_crew("Vende 2 unidades del producto #4 y dime como queda el stock.", dueno=True)
-    print(crew.kickoff())
+    mostrar(crew.kickoff())
     forzar_envio_a_langsmith()

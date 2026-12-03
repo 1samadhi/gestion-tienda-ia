@@ -8,7 +8,10 @@ proveedor no se ejecuta desde una tool: queda aqui hasta que alguien aprieta
 from typing import Callable
 
 from db import ESQUEMA, conectar
+from registro import log_de
 from stock import registrar_reposicion
+
+log = log_de("tienda.auditoria")
 
 
 def _tabla() -> None:
@@ -23,7 +26,9 @@ def proponer_reposicion(producto_id: int, cantidad: int) -> int:
             "INSERT INTO operaciones_pendientes (tipo, producto_id, cantidad) VALUES ('reposicion', ?, ?)",
             (producto_id, cantidad),
         )
-        return cur.lastrowid
+    log.info("pendiente.propuesta", extra={"operacion": cur.lastrowid, "tipo": "reposicion",
+                                            "producto_id": producto_id, "cantidad": cantidad})
+    return cur.lastrowid
 
 
 def proponer_correo(destinatario: str, asunto: str, cuerpo: str) -> int:
@@ -33,7 +38,9 @@ def proponer_correo(destinatario: str, asunto: str, cuerpo: str) -> int:
             "INSERT INTO operaciones_pendientes (tipo, destinatario, asunto, cuerpo) VALUES ('correo', ?, ?, ?)",
             (destinatario, asunto, cuerpo),
         )
-        return cur.lastrowid
+    log.info("pendiente.propuesta", extra={"operacion": cur.lastrowid, "tipo": "correo",
+                                            "destinatario": destinatario})
+    return cur.lastrowid
 
 
 def listar(estado: str = "pendiente") -> list[dict]:
@@ -73,9 +80,11 @@ def aprobar(op_id: int, enviar_correo: Callable[[str, str, str], str]) -> str:
     else:
         resultado = f"correo enviado, id={enviar_correo(op['destinatario'], op['asunto'], op['cuerpo'])}"
     _cerrar(op_id, "aprobada", resultado)
+    log.info("pendiente.aprobada", extra={"operacion": op_id, "tipo": op["tipo"], "resultado": resultado})
     return resultado
 
 
 def descartar(op_id: int) -> None:
     _pendiente(op_id)
     _cerrar(op_id, "descartada", "descartada por el dueño")
+    log.info("pendiente.descartada", extra={"operacion": op_id})

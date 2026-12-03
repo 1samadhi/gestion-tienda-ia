@@ -39,6 +39,9 @@ from crewai.events.types.tool_usage_events import (
 )
 
 from guardrails import detecto_injection, sanitizar_pii
+from registro import conversacion_actual, log_de, mostrar, trace_id_actual
+
+log = log_de("tienda.observabilidad")
 
 RAIZ = Path(__file__).parent
 ARCHIVO_TRAZAS = RAIZ / "logs" / "trazas.jsonl"
@@ -275,6 +278,11 @@ def _llamada_llm(rol, modelo, inicio, fin, estado, tokens_entrada, tokens_salida
     with _lock:
         if _activa is None:
             return
+        (log.warning if estado != "ok" else log.info)("llm.llamada", extra={
+            "trace_id": _activa.trace_id, "conversacion_id": _activa.conversacion_id,
+            "rol": rol or "interno", "modelo": modelo, "estado": estado,
+            "ms": round((fin - inicio) * 1000), "tokens_entrada": tokens_entrada,
+            "tokens_salida": tokens_salida})
         _activa.agregar_evento(
             etapa=f"llm:{rol}" if rol else "llm:interno",
             inicio_ms=round((inicio - _t0) * 1000, 2),
@@ -338,6 +346,11 @@ def _tool_fin(_, evento):
     with _lock:
         if _activa is None:
             return
+        log.info("tool.uso", extra={
+            "trace_id": _activa.trace_id, "conversacion_id": _activa.conversacion_id,
+            "tool": evento.tool_name, "agente": evento.agent_role,
+            "ms": round((evento.finished_at - evento.started_at).total_seconds() * 1000),
+            "rechazado": str(evento.output).startswith("Rechazado")})
         _activa.agregar_evento(
             etapa=f"tool:{evento.tool_name}",
             inicio_ms=_ms_desde_inicio(evento.started_at),
@@ -353,6 +366,9 @@ def _tool_error(_, evento):
     with _lock:
         if _activa is None:
             return
+        log.warning("tool.error", extra={
+            "trace_id": _activa.trace_id, "conversacion_id": _activa.conversacion_id,
+            "tool": evento.tool_name, "agente": evento.agent_role, "error": _limpio(str(evento.error))})
         _activa.agregar_evento(
             etapa=f"tool:{evento.tool_name}",
             inicio_ms=_ms_desde_inicio(evento.timestamp),
@@ -430,8 +446,14 @@ def observar(mensaje: str, caso: str = "chat", conversacion_id: str | None = Non
     )
     t0 = time.perf_counter()
     _t0 = time.time()
+    trace_id_actual.set(traza.trace_id)
+    conversacion_actual.set(traza.conversacion_id)
+    log.info("peticion.inicio", extra={"caso": caso, "caracteres": len(mensaje), "dueno": dueno,
+                                       "turnos_historial": len(historial or [])})
 
     bloqueado = detecto_injection(mensaje)
+    if bloqueado:
+        log.warning("entrada.bloqueada", extra={"motivo": "patron de inyeccion", "caso": caso})
     _fase(traza, "validacion_entrada", _t0, "error" if bloqueado else "ok",
           "patron de inyeccion" if bloqueado else f"{len(mensaje)} caracteres")
 
@@ -454,6 +476,7 @@ def observar(mensaje: str, caso: str = "chat", conversacion_id: str | None = Non
         except Exception as e:
             traza.estado = "error"
             traza.error = _limpio(f"{type(e).__name__}: {e}", 500)
+            log.error("peticion.error", extra={"error": traza.error})
             _fase(traza, "crew:kickoff", inicio, "error", traza.error)
         finally:
             inicio = time.time()
@@ -479,6 +502,10 @@ def observar(mensaje: str, caso: str = "chat", conversacion_id: str | None = Non
     if verificar is not None and traza.respuesta_final is not None:
         traza.correcto, traza.verificacion = verificar(respuesta_con_fuentes(traza))
 
+    log.info("peticion.fin", extra={
+        "estado": traza.estado, "ms": round(traza.duracion_ms), "tokens": traza.tokens_totales,
+        "llamadas_llm": traza.llamadas_llm, "correcto": traza.correcto,
+        "fuentes": fuentes_consultadas(traza)})
     if guardar:
         guardar_traza(traza)
     return traza
@@ -608,36 +635,36 @@ if __name__ == "__main__":
 
     trazas = cargar_trazas()
     if not trazas:
-        print(f"No hay trazas en {ARCHIVO_TRAZAS}. Corre bateria.py o usa el chat de app.py.")
+        mostrar(f"No hay trazas en {ARCHIVO_TRAZAS}. Corre bateria.py o usa el chat de app.py.")
         sys.exit(0)
 
     if "--comparar" in sys.argv:
         filas = comparar(trazas)
         if not filas:
-            print("No hay corridas con etiqueta. Corre bateria.py primero.")
+            mostrar("No hay corridas con etiqueta. Corre bateria.py primero.")
             sys.exit(0)
         columnas = list(filas[0])
-        print(" | ".join(columnas))
+        mostrar(" | ".join(columnas))
         for f in filas:
-            print(" | ".join(str(f[c]) for c in columnas))
+            mostrar(" | ".join(str(f[c]) for c in columnas))
         sys.exit(0)
 
-    print(f"{len(trazas)} trazas en {ARCHIVO_TRAZAS}\n")
+    mostrar(f"{len(trazas)} trazas en {ARCHIVO_TRAZAS}\n")
     for t in trazas[-10:]:
         marca = {True: "OK ", False: "MAL", None: " - "}[t.correcto]
-        print(f"[{marca}] {t.timestamp}  {t.trace_id}  {t.caso:<22} {t.estado:<9} "
+        mostrar(f"[{marca}] {t.timestamp}  {t.trace_id}  {t.caso:<22} {t.estado:<9} "
               f"{t.duracion_ms / 1000:6.1f}s {t.tokens_totales:>7} tok  {t.verificacion or ''}")
 
     if len(sys.argv) > 1:
         elegida = next((t for t in trazas if t.trace_id.startswith(sys.argv[1])), None)
         if elegida:
-            print(f"\nEventos de {elegida.trace_id}:")
+            mostrar(f"\nEventos de {elegida.trace_id}:")
             for e in elegida.eventos:
-                print(f"  {e.inicio_ms / 1000:7.1f}s {e.duracion_ms / 1000:6.1f}s {e.estado:5} "
+                mostrar(f"  {e.inicio_ms / 1000:7.1f}s {e.duracion_ms / 1000:6.1f}s {e.estado:5} "
                       f"{e.etapa:<34} {e.modelo or '':<22} {e.tokens_entrada + e.tokens_salida:>6} tok")
-            print(f"\nRespuesta: {elegida.respuesta_final}")
+            mostrar(f"\nRespuesta: {elegida.respuesta_final}")
 
-    print("\nMetricas (IL3.1):")
-    print(json.dumps(metricas_de(trazas).resumen(), indent=2, ensure_ascii=False))
-    print("\nAnalisis de trazas (IL3.2):")
-    print(json.dumps(AnalizadorTrazas.resumir(trazas), indent=2, ensure_ascii=False))
+    mostrar("\nMetricas (IL3.1):")
+    mostrar(json.dumps(metricas_de(trazas).resumen(), indent=2, ensure_ascii=False))
+    mostrar("\nAnalisis de trazas (IL3.2):")
+    mostrar(json.dumps(AnalizadorTrazas.resumir(trazas), indent=2, ensure_ascii=False))

@@ -31,6 +31,7 @@ import streamlit as st
 import acceso
 import estilo
 import limites
+from registro import log_de
 import pendientes
 from agentes import modelo
 from db import DB as RUTA_DB
@@ -40,6 +41,7 @@ from observabilidad import acciones_rechazadas, observar, respuesta_con_fuentes
 from stock import consultar_stock, historial_producto, productos_bajo_minimo
 
 RAIZ = Path(__file__).parent
+log = log_de("tienda.app")
 TOKEN_GMAIL = RAIZ / "gmail_token.json"
 MEMORIA_DIR = Path.home() / ".local" / "share" / "gestion-tienda-ia" / "memory"
 
@@ -136,6 +138,8 @@ def pagina_chat():
 
     mensaje = st.chat_input("Ej: Vende 2 unidades del Taladro percutor")
     if mensaje and not st.session_state.limitador.permitir():
+        log.warning("chat.rate_limit", extra={"conversacion_id": st.session_state.conversacion_id,
+                                               "maximo_por_minuto": limites.MAX_MENSAJES_POR_MINUTO})
         st.warning(f"Demasiados mensajes seguidos (máximo {limites.MAX_MENSAJES_POR_MINUTO} por "
                    f"minuto). Espera {st.session_state.limitador.espera()} s; no se llamó al modelo.")
         mensaje = None
@@ -431,9 +435,12 @@ with st.sidebar:
                                   placeholder="Clave del dueño")
             if st.form_submit_button("Entrar", type="primary", icon=":material/lock_open:", width="stretch"):
                 if acceso.verificar_clave(clave):
+                    log.info("acceso.ok", extra={"conversacion_id": st.session_state.conversacion_id})
                     st.session_state.dueno, st.session_state.intentos = True, 0
                     st.rerun()
                 st.session_state.intentos += 1
+                log.warning("acceso.fallido", extra={"conversacion_id": st.session_state.conversacion_id,
+                                                     "intentos": st.session_state.intentos})
                 st.error("Clave incorrecta.")
 
 navegacion.run()

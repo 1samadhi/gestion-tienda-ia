@@ -11,6 +11,7 @@ from pathlib import Path
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+from registro import mostrar
 
 RAIZ = Path(__file__).parent
 TOKEN = RAIZ / "gmail_token.json"
@@ -55,4 +56,4 @@ if __name__ == "__main__":
         asunto="Prueba — agente de compras",
         cuerpo="Si llega este correo, el envio por Gmail funciona.",
     )
-    print(f"Enviado. id={id_msg}")
+    mostrar(f"Enviado. id={id_msg}")

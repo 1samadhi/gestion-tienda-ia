@@ -26,7 +26,6 @@ Uso:
 from __future__ import annotations
 
 import hashlib
-import logging
 import os
 import re
 import threading
@@ -37,8 +36,9 @@ from pydantic import BaseModel, Field
 
 from contratos import ConsultaConocimientoArgs
 from guardrails import detecto_injection
+from registro import log_de, mostrar
 
-log = logging.getLogger("tienda.rag")
+log = log_de("tienda.rag")
 
 RAIZ = Path(__file__).parent
 CARPETA_CONOCIMIENTO = RAIZ / "conocimiento"
@@ -360,6 +360,6 @@ if __name__ == "__main__":
     a = p.parse_args()
 
     n = indice().construir(forzar=a.reindexar)
-    print(f"Índice listo: {n} fragmentos en {CARPETA_INDICE.name}/ ({MODELO_EMBEDDINGS})")
+    mostrar(f"Índice listo: {n} fragmentos en {CARPETA_INDICE.name}/ ({MODELO_EMBEDDINGS})")
     if a.pregunta:
-        print(formatear_para_agente(indice().buscar(a.pregunta, a.top_k, a.origen)))
+        mostrar(formatear_para_agente(indice().buscar(a.pregunta, a.top_k, a.origen)))

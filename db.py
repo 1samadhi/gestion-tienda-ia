@@ -6,6 +6,8 @@ Generico: no asume rubro. Sirve para ferreteria, almacen, libreria, etc.
 import sqlite3
 from pathlib import Path
 
+from registro import mostrar
+
 RAIZ = Path(__file__).parent
 DB = RAIZ / "tienda.db"
 
@@ -80,6 +82,6 @@ if __name__ == "__main__":
     con.close()
     if vacio:
         sembrar_datos_demo()
-        print("Esquema creado y datos de demo cargados.")
+        mostrar("Esquema creado y datos de demo cargados.")
     else:
-        print("Esquema ya existia, datos intactos.")
+        mostrar("Esquema ya existia, datos intactos.")
