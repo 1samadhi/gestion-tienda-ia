@@ -138,7 +138,7 @@ case "$ACCION" in
     [ "$ID" != "None" ] || die "no hay instancia $NOMBRE"
     CMD=$(aws ssm send-command --region "$REGION" --instance-ids "$ID" \
           --document-name AWS-RunShellScript \
-          --parameters 'commands=["git -C /opt/tienda-ia pull --ff-only","systemctl restart tienda-ia"]' \
+          --parameters 'commands=["export HOME=/root","git -C /opt/tienda-ia pull --ff-only","systemctl restart tienda-ia"]' \
           --query Command.CommandId --output text)
     echo "    comando SSM $CMD enviado"
     aws ssm wait command-executed --region "$REGION" --command-id "$CMD" --instance-id "$ID" || true

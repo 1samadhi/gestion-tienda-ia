@@ -29,6 +29,9 @@ curl -sSL "https://github.com/docker/buildx/releases/download/$BUILDX/buildx-$BU
 chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
 
 [ -d "$DIR/.git" ] || git clone --branch "$RAMA" "$REPO" "$DIR"
+# root es el dueno: SSM corre como root y git rechaza repos de otro usuario
+# («dubious ownership»); paso en una EC2 migrada del despliegue anterior.
+chown -R root:root "$DIR"
 git -C "$DIR" pull --ff-only
 
 cat > /usr/local/bin/tienda-ia-arrancar <<'EOF'
