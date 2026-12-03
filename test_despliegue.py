@@ -48,3 +48,11 @@ def test_caddy_con_https_y_cabeceras_defensivas():
         assert cabecera in CADDY, cabecera
     assert "-Server" in CADDY and "frame-ancestors 'none'" in CADDY
     assert "reverse_proxy app:8501" in CADDY
+
+
+def test_sin_eval_exec_ni_shell():
+    """ASI05: ningún módulo ejecuta código dinámico ni comandos de shell."""
+    prohibido = re.compile(r"(?<![\w.])(eval|exec)\(|shell\s*=\s*True|os\.system\(|pickle\.loads?\(")
+    hallados = [p.name for p in RAIZ.glob("*.py")
+                if not p.name.startswith("test_") and prohibido.search(p.read_text())]
+    assert hallados == []
