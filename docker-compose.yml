@@ -1,0 +1,48 @@
+# App detrás de Caddy: HTTPS automático, cabeceras de seguridad y la app sin
+# puerto publicado (solo en la red interna). Uso:
+#   DOMINIO=localhost docker compose up -d --build        # local (certificado de Caddy)
+#   DOMINIO=3-95-1-2.sslip.io docker compose up -d --build   # EC2: Let's Encrypt
+services:
+  app:
+    build: .
+    image: gestion-tienda-ia:latest
+    # raw: sin interpolar `$`. El hash de la clave del dueño (scrypt$sal$hash) se
+    # cortaba y el login fallaba dentro del contenedor.
+    env_file:
+      - path: .env
+        format: raw
+    environment:
+      RUTA_DB: /app/datos/tienda.db
+    volumes:
+      - datos:/app/datos
+      - logs:/app/logs
+    expose:
+      - "8501"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 1500m
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.10.2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMINIO: ${DOMINIO:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_datos:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  datos:
+  logs:
+  caddy_datos:
+  caddy_config:
