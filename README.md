@@ -1,7 +1,9 @@
 # Gestión de Tienda IA
 
 Agentes CrewAI sobre el stock de una tienda (productos, ventas, proveedores),
-con observabilidad y controles de seguridad. ISY0101, Duoc UC.
+con RAG, observabilidad y controles de seguridad. ISY0101, Duoc UC.
+
+**App desplegada:** <https://184-198-55-87.sslip.io>
 
 ## Arquitectura
 
@@ -98,7 +100,7 @@ SQLite y nunca aprueba pendientes (no manda correos). Resultados: `PRUEBAS.md`.
 
 ## Despliegue (Docker + HTTPS)
 
-**URL pública:** se publica aquí al desplegar (`https://<ip>.sslip.io`, Elastic IP en AWS).
+**URL pública:** <https://184-198-55-87.sslip.io> (AWS, Elastic IP, certificado de Let's Encrypt).
 
 ```bash
 DOMINIO=localhost docker compose --env-file /dev/null up -d --build   # https://localhost
