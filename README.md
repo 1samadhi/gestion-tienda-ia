@@ -55,7 +55,7 @@ Cada etapa queda como evento en la traza: duración, tokens, modelo y estado.
 | Índice vectorial | Chroma persistido en `.indice_rag/`, distancia coseno |
 | Embeddings | `paraphrase-multilingual-MiniLM-L12-v2`, local (Groq no ofrece embeddings) |
 | Chunking | por sección `##`; secciones largas en ventanas de `CHUNK_SIZE=600` con `CHUNK_OVERLAP=100` |
-| Recuperación | `TOP_K=3` (máx. 5), filtro por metadato `origen`, búsqueda híbrida: similitud ≥ 0,30 y un término en común |
+| Recuperación | `TOP_K=3` (máx. 5), filtro por metadato `origen`, búsqueda híbrida: similitud ≥ 0,25 y un término en común |
 | Abstención | sin fragmento relevante la tool responde `SIN EVIDENCIA` y el agente lo dice |
 | Citas | bajo la respuesta, sacadas de la traza (metadatos del índice), no del texto del modelo |
 | Ingesta | solo `.md` de esas dos carpetas, `origen` declarado, SHA-256 por documento, fragmentos con inyección se descartan |

@@ -57,7 +57,7 @@ CHUNK_OVERLAP = 100
 
 TOP_K = 3
 TOP_K_MAXIMO = 5
-UMBRAL_RELEVANCIA = 0.30  # similitud coseno mínima; bajo esto, abstención
+UMBRAL_RELEVANCIA = 0.25  # similitud coseno mínima; bajo esto, abstención (fuera de dominio medido: 0,10-0,16)
 MIN_TERMINOS_COMUNES = 1  # búsqueda híbrida: además, comparte un término con la pregunta
 
 ORIGENES = ("interna", "externa")
