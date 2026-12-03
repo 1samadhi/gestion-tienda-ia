@@ -139,23 +139,26 @@ sección 6 gasta tokens y viene apagada (`GASTAR_TOKENS`).
 ## Desplegar en AWS (Learner Lab)
 
 ```bash
-./aws-desplegar.sh              # simula
-./aws-desplegar.sh --aplicar    # EC2 + security group + 2 parámetros, espera a que responda
-./aws-desplegar.sh --estado     # IP y salud
-./aws-desplegar.sh --reanudar   # tras reiniciar el lab: prende y reabre el puerto a tu IP
+./aws-desplegar.sh                         # simula
+./aws-desplegar.sh --aplicar --publico     # EC2 + Elastic IP + 80/443 + 2 parámetros; espera el HTTPS
+./aws-desplegar.sh --estado                # URL y salud
+./aws-desplegar.sh --reanudar --publico    # tras reiniciar el lab (la URL no cambia)
+./aws-desplegar.sh --actualizar            # git pull + rebuild por SSM
 ./aws-desplegar.sh --detener
 ```
 
 ```mermaid
 flowchart LR
-  U[Navegador] -- "8501, solo tu IP" --> EC2[EC2 t3.small · Streamlit]
+  U[Navegador] -- "443 · <ip>.sslip.io" --> EC2[EC2 t3.medium · Elastic IP<br/>docker compose: Caddy + app]
   EC2 -- "rol de la instancia" --> PS[(Parameter Store<br/>GROQ_API_KEY · DUENO_CLAVE_HASH)]
   EC2 --> G[Groq]
 ```
 
-Sin SSH (se entra por SSM). Los secretos se copian de `.env` como SecureString y no
-pasan por el user-data. El servidor se instala sin el grupo `memoria` (sin torch:
-1,2 GB en vez de 6,7 GB) y sin Gmail: aprobar un correo ahí falla con aviso.
+La EC2 corre el mismo `docker-compose.yml` de la sección anterior. Un servicio
+de systemd, en cada arranque, lee los secretos del Parameter Store, arma el
+dominio con la Elastic IP y levanta el compose. Sin SSH (se entra por SSM). El
+script verifica que la cuenta sea la del lab de la tienda antes de tocar nada.
+Sin Gmail en el servidor: aprobar un correo ahí falla con aviso.
 
 ## Observabilidad
 
