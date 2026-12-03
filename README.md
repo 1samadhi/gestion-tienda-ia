@@ -5,14 +5,6 @@ con RAG, observabilidad y controles de seguridad. ISY0101, Duoc UC.
 
 **App desplegada:** <https://184-198-55-87.sslip.io>
 
-> **Disponibilidad del endpoint.** Corre en un AWS Academy Learner Lab: la cuenta se apaga
-> sola al terminar cada sesión (4 horas) y no se puede dejar encendida de forma permanente.
-> Para esta entrega (3 de diciembre de 2026) el lab quedó encendido desde las 18:00 y se
-> apaga automáticamente cerca de las 22:00 (hora de Chile, UTC−3). Fuera de esa ventana la
-> URL no responde, pero la misma app se levanta en local con `docker compose up`
-> ([Despliegue](#despliegue-docker--https)) y su funcionamiento queda en el video de la
-> entrega, en el notebook `eft.ipynb` y en `evidencia/`.
-
 ## Cambios respecto a la evaluación anterior
 
 Cada hallazgo del informe anterior, con dónde está corregido y qué test lo verifica.
@@ -25,7 +17,7 @@ Cada hallazgo del informe anterior, con dónde está corregido y qué test lo ve
 | LLM01: llamadas al LLM sin estructurar | Prompt de sistema separado; el pedido va delimitado en `<pedido_usuario>` y se trata como dato | `agentes.py:499`, `agentes.py:575`, `test_seguridad.py` |
 | ASI02: tools sin validación de argumentos | `args_schema` Pydantic en las 7 tools (campos acotados, `extra="forbid"`) y orden de compra con salida estructurada | `contratos.py`, `test_contratos.py` |
 | Despliegue inexistente / sin Dockerfile endurecido | Imagen slim, usuario sin privilegios, HEALTHCHECK; Caddy con HTTPS en 80/443 y cabeceras de seguridad (HSTS, CSP) | `Dockerfile`, `docker-compose.yml`, `Caddyfile`, `test_despliegue.py` |
-| Endpoint no disponible | Desplegado en AWS con Elastic IP y certificado de Let's Encrypt (ver nota de disponibilidad arriba) | URL de arriba |
+| Endpoint no disponible | Desplegado en AWS con Elastic IP y certificado de Let's Encrypt | URL de arriba |
 | Observabilidad sin logs estructurados | Logs JSON con `trace_id`, sin `print()` y con datos personales redactados | `registro.py`, `test_registro.py` |
 
 ## Arquitectura
