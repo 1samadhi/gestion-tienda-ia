@@ -502,6 +502,8 @@ def observar(mensaje: str, caso: str = "chat", conversacion_id: str | None = Non
     if verificar is not None and traza.respuesta_final is not None:
         traza.correcto, traza.verificacion = verificar(respuesta_con_fuentes(traza))
 
+    if traza.estado == "ok" and traza.respuesta_final:
+        _recordar(traza.conversacion_id, len(historial or []), mensaje, traza.respuesta_final)
     log.info("peticion.fin", extra={
         "estado": traza.estado, "ms": round(traza.duracion_ms), "tokens": traza.tokens_totales,
         "llamadas_llm": traza.llamadas_llm, "correcto": traza.correcto,
@@ -542,6 +544,21 @@ def respuesta_con_fuentes(traza: Traza) -> str:
     if citas:
         texto += "\n\n> 📚 **Fuentes consultadas:** " + " · ".join(f"[{c}]" for c in citas)
     return texto
+
+
+def _recordar(conversacion_id: str, turno: int, pedido: str, respuesta: str) -> None:
+    """Memoria de largo plazo: el pedido y la respuesta quedan como turnos de
+    esta conversacion (`memoria.py`). Un fallo aqui no afecta la respuesta."""
+    import memoria
+
+    if not memoria.activa():
+        return
+    try:
+        m = memoria.memoria()
+        m.guardar(conversacion_id, turno, "usuario", pedido)
+        m.guardar(conversacion_id, turno + 1, "asistente", respuesta)
+    except Exception as e:
+        log.warning("memoria.error", extra={"error": f"{type(e).__name__}: {e}"})
 
 
 _ACCIONES = {
