@@ -14,6 +14,7 @@ Uso:
 import time
 
 from agentes import crear_crew, forzar_envio_a_langsmith
+from registro import mostrar
 
 
 def tokens_de(crew) -> int:
@@ -28,10 +29,10 @@ def correr(mensaje: str, etiqueta: str, conversacion_id: str) -> None:
     seg = time.perf_counter() - t0
     forzar_envio_a_langsmith()
     tok = tokens_de(crew)
-    print(f"\n{'=' * 74}")
-    print(f"  {etiqueta}  —  {seg:5.1f}s  {tok:>6} tokens")
-    print(f"{'=' * 74}")
-    print(str(salida).strip()[:300])
+    mostrar(f"\n{'=' * 74}")
+    mostrar(f"  {etiqueta}  —  {seg:5.1f}s  {tok:>6} tokens")
+    mostrar(f"{'=' * 74}")
+    mostrar(str(salida).strip()[:300])
 
 
 if __name__ == "__main__":

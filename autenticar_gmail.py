@@ -11,6 +11,7 @@ Uso:
 from pathlib import Path
 
 from google_auth_oauthlib.flow import InstalledAppFlow
+from registro import mostrar
 
 RAIZ = Path(__file__).parent
 CREDENCIALES = RAIZ / "credentials.json"
@@ -29,7 +30,7 @@ def main() -> None:
     credenciales = flow.run_local_server(port=0)
 
     TOKEN.write_text(credenciales.to_json())
-    print(f"Listo. Token guardado en {TOKEN.name}")
+    mostrar(f"Listo. Token guardado en {TOKEN.name}")
 
 
 if __name__ == "__main__":

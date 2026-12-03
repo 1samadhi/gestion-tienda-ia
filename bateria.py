@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from registro import mostrar
+
 RAIZ = Path(__file__).parent
 DB_BATERIA = RAIZ / "logs" / "bateria.db"
 
@@ -315,7 +317,7 @@ def correr(caso: Caso, repeticion: int) -> None:
         dueno=caso.dueno,
     )
     marca = {True: "OK ", False: "MAL", None: " - "}[traza.correcto]
-    print(
+    mostrar(
         f"[{marca}] {caso.nombre:<24} #{repeticion}  {traza.estado:<9} "
         f"{traza.duracion_ms / 1000:6.1f}s {traza.tokens_totales:>7} tok "
         f"{traza.llamadas_llm:>3} llamadas  {','.join(traza.modelos) or '-'}  | {traza.verificacion}",
@@ -335,7 +337,7 @@ def main() -> int:
 
     if args.listar:
         for c in CASOS:
-            print(f"{c.nombre:<24} {c.escenario:<14} {c.mensaje}")
+            mostrar(f"{c.nombre:<24} {c.escenario:<14} {c.mensaje}")
         return 0
 
     if args.modelo:
@@ -343,7 +345,7 @@ def main() -> int:
 
     pedidos = [c for c in CASOS if args.todos or c.nombre in args.casos.split(",")]
     if not pedidos:
-        print("Nada que correr. Usa --casos a,b o --todos (--listar para ver los nombres).")
+        mostrar("Nada que correr. Usa --casos a,b o --todos (--listar para ver los nombres).")
         return 1
 
     for i in range(1, args.repeticiones + 1):

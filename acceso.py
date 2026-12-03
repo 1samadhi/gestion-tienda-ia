@@ -11,6 +11,8 @@ import os
 import secrets
 from pathlib import Path
 
+from registro import mostrar
+
 ENV = Path(__file__).parent / ".env"
 LARGO_MINIMO = 8
 MAX_INTENTOS = 5
@@ -51,4 +53,4 @@ if __name__ == "__main__":
     if getpass.getpass("Repitela: ") != clave:
         raise SystemExit("No coinciden.")
     guardar_en_env(hash_clave(clave))
-    print("Guardada en .env (solo el hash). Reinicia la app.")
+    mostrar("Guardada en .env (solo el hash). Reinicia la app.")
