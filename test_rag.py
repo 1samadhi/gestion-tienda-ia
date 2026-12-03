@@ -179,8 +179,7 @@ def test_args_schema_valida_la_pregunta():
 # --- calidad con el modelo real (solo si esta en cache) -----------------------
 
 def _modelo_en_cache() -> bool:
-    nombre = "models--" + rag.MODELO_EMBEDDINGS.replace("/", "--")
-    return os.path.isdir(os.path.expanduser(f"~/.cache/huggingface/hub/{nombre}"))
+    return any(rag.CARPETA_MODELOS.glob("*paraphrase-multilingual-MiniLM-L12-v2*"))
 
 
 real = pytest.mark.skipif(not _modelo_en_cache(), reason="modelo de embeddings no descargado")

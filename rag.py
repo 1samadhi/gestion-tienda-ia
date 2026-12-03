@@ -5,8 +5,10 @@ SERNAC (fuente externa), en un índice vectorial Chroma con embeddings locales.
     conocimiento/externa/*.md   extracto textual de una fuente pública, con url
     .indice_rag/                índice Chroma persistido (se regenera, no se versiona)
 
-Embeddings con sentence-transformers en la máquina: Groq no ofrece endpoint de
-embeddings y así el índice no gasta cupo. El índice se reconstruye solo cuando
+Embeddings locales con fastembed (ONNX, sin torch): Groq no ofrece endpoint de
+embeddings y así el índice no gasta cupo. Es el mismo modelo que
+sentence-transformers (medido: coseno 1,0 entre ambos vectores), pero sin los
+~5 GB de torch/CUDA, lo que permite una imagen Docker chica. El índice se reconstruye solo cuando
 cambia el hash del corpus (SHA-256 por documento + parámetros de chunking).
 
 Controles (LLM04, LLM08, LLM09):
@@ -222,17 +224,23 @@ def hash_corpus(documentos: list[Documento]) -> str:
 _modelo = None
 
 
+CARPETA_MODELOS = Path(os.getenv("CARPETA_MODELOS", RAIZ / ".modelos"))
+
+
 def _embedder():
     global _modelo
     if _modelo is None:
-        from sentence_transformers import SentenceTransformer
+        from fastembed import TextEmbedding
 
-        _modelo = SentenceTransformer(MODELO_EMBEDDINGS)
+        _modelo = TextEmbedding(MODELO_EMBEDDINGS, cache_dir=str(CARPETA_MODELOS))
     return _modelo
 
 
 def embeber(textos: list[str]) -> list[list[float]]:
-    return _embedder().encode(textos, normalize_embeddings=True).tolist()
+    import numpy as np
+
+    v = np.array(list(_embedder().embed(textos)))
+    return (v / np.linalg.norm(v, axis=1, keepdims=True)).tolist()
 
 
 class IndiceRAG:
