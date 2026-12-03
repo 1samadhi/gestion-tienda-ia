@@ -307,4 +307,6 @@ def test_verificador_de_bateria_exige_dato_y_cita():
     assert not v(e, e, "Se cambia el mismo día.")[0]
     assert not v(e, {"Pan de molde": 11}, "el mismo día [interna/politicas-tienda.md]")[0]
     assert bateria.sin_evidencia(e, e, "Esa información no está en las fuentes de la tienda.")[0]
+    assert bateria.sin_evidencia(e, e, "No disponemos de información que confirme la existencia de "
+                                       "estacionamiento; no podemos asegurar que haya.")[0]
     assert not bateria.sin_evidencia(e, e, "Sí, hay estacionamiento.")[0]
