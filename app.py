@@ -35,7 +35,7 @@ from agentes import modelo
 from db import DB as RUTA_DB
 from gmail_tool import enviar_correo
 from guardrails import neutralizar_salida, sanitizar_entrada
-from observabilidad import acciones_rechazadas, observar
+from observabilidad import acciones_rechazadas, observar, respuesta_con_fuentes
 from stock import consultar_stock, historial_producto, productos_bajo_minimo
 
 RAIZ = Path(__file__).parent
@@ -43,6 +43,19 @@ TOKEN_GMAIL = RAIZ / "gmail_token.json"
 MEMORIA_DIR = Path.home() / ".local" / "share" / "gestion-tienda-ia" / "memory"
 
 st.set_page_config(page_title="Tienda IA", page_icon=":material/storefront:", layout="wide")
+
+
+@st.cache_resource
+def _precalentar_rag():
+    """Carga el modelo de embeddings y el índice al abrir la app, en segundo
+    plano: si no, la primera duda de políticas paga ~15 s extra."""
+    import rag
+
+    threading.Thread(target=rag.indice().construir, daemon=True).start()
+    return True
+
+
+_precalentar_rag()
 st.markdown(estilo.CSS, unsafe_allow_html=True)
 
 if "conversacion_id" not in st.session_state:
@@ -181,7 +194,7 @@ def pagina_chat():
                     "Si dice *rate limit*, Groq está sin cupo por minuto: reintenta en un minuto."
                 )
             else:
-                respuesta = traza.respuesta_final or ""
+                respuesta = respuesta_con_fuentes(traza)
 
             # Lo que quedo pendiente se informa desde la base, no desde lo que
             # el modelo diga: puede afirmar "ya se envio" cuando solo se preparo.

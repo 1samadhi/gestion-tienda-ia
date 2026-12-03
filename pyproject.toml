@@ -9,6 +9,7 @@ dependencies = [
     "google-auth-oauthlib>=1.2.0",
     "google-api-python-client>=2.140.0",
     "streamlit>=1.38.0",
+    "chromadb>=1.5",
 ]
 
 [dependency-groups]

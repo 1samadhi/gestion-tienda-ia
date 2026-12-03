@@ -238,6 +238,7 @@ _FRASES_TOOL = {
     "registrar_reposicion": "Preparando la reposición",
     "correo": "Redactando la orden al proveedor",
     "search_memory": "Revisando el contexto de la conversación",
+    "politicas": "Buscando en las políticas y fichas",
 }
 
 _FRASES_DELEGACION = {
@@ -342,7 +343,8 @@ def _tool_fin(_, evento):
             inicio_ms=_ms_desde_inicio(evento.started_at),
             duracion_ms=round((evento.finished_at - evento.started_at).total_seconds() * 1000, 2),
             agente=evento.agent_role,
-            detalle=_limpio(str(evento.output), 200),
+            detalle=_limpio(str(evento.output).split("\n")[0], 400)
+            if evento.tool_name.replace("_", " ") == HERRAMIENTA_RAG else _limpio(str(evento.output), 200),
         )
 
 
@@ -475,11 +477,44 @@ def observar(mensaje: str, caso: str = "chat", conversacion_id: str | None = Non
     traza.eventos.sort(key=lambda e: e.inicio_ms)
 
     if verificar is not None and traza.respuesta_final is not None:
-        traza.correcto, traza.verificacion = verificar(traza.respuesta_final)
+        traza.correcto, traza.verificacion = verificar(respuesta_con_fuentes(traza))
 
     if guardar:
         guardar_traza(traza)
     return traza
+
+
+HERRAMIENTA_RAG = "consultar politicas y fichas"
+
+
+def fuentes_consultadas(traza: Traza) -> list[str]:
+    """Citas de lo que la herramienta de conocimiento devolvió en esta traza.
+
+    Salen de los metadatos del índice (vía el evento de la tool), no del texto
+    del modelo: el modelo llegó a reescribir `politicas-tienda.md` como
+    `políticas‑tienda.md`.
+    """
+    citas = []
+    for e in traza.eventos:
+        if e.etapa.removeprefix("tool:").replace("_", " ") != HERRAMIENTA_RAG:
+            continue
+        if not e.detalle.startswith("Fuentes:"):
+            continue
+        lista = e.detalle.removeprefix("Fuentes:").split(" | consulta")[0]
+        for cita in re.findall(r"\[([^\]]+)\]", lista):
+            if cita not in citas:
+                citas.append(cita)
+    return citas
+
+
+def respuesta_con_fuentes(traza: Traza) -> str:
+    """La respuesta tal como la ve el dueño: el texto del modelo y, debajo, las
+    fuentes que de verdad se consultaron."""
+    texto = traza.respuesta_final or ""
+    citas = fuentes_consultadas(traza)
+    if citas:
+        texto += "\n\n> 📚 **Fuentes consultadas:** " + " · ".join(f"[{c}]" for c in citas)
+    return texto
 
 
 _ACCIONES = {
