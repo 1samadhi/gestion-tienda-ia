@@ -1,12 +1,48 @@
 """Piezas visuales de app.py: CSS y bloques HTML.
 
-Todo texto que viene de la base (nombres de producto) pasa por
-`html.escape`: un nombre con etiquetas no debe convertirse en HTML.
+Dos capas para el HTML (LLM05, CWE-79):
+1. todo texto que viene de la base o del modelo pasa por `html.escape` al
+   armar el bloque: un nombre con etiquetas no se convierte en HTML;
+2. `render_html` es el ÚNICO punto de la app que renderiza HTML, y antes lo
+   pasa por `nh3.clean` con lista blanca de etiquetas, atributos y
+   propiedades CSS: si un escape faltara, `<script>`, `onerror=`, `<img>` o
+   `javascript:` igual se eliminan.
+Las respuestas del chat no pasan por aquí: van como Markdown con el HTML
+escapado (`guardrails.neutralizar_salida`), nunca con `unsafe_allow_html`.
 """
 
 from html import escape
 
+import nh3
 import streamlit as st
+
+ETIQUETAS_PERMITIDAS = {"div", "span", "h1", "h4", "p", "b", "i", "small"}
+ATRIBUTOS_PERMITIDOS = {"*": {"class"}, "i": {"class", "style"}}
+PROPIEDADES_CSS_PERMITIDAS = {"width", "background"}
+
+
+def html_seguro(fragmento: str) -> str:
+    """Sanitiza con nh3 (lista blanca). Lo que no está permitido se elimina."""
+    return nh3.clean(
+        fragmento,
+        tags=ETIQUETAS_PERMITIDAS,
+        attributes=ATRIBUTOS_PERMITIDOS,
+        filter_style_properties=PROPIEDADES_CSS_PERMITIDAS,
+        url_schemes=set(),
+        strip_comments=True,
+        link_rel=None,
+    )
+
+
+def render_html(fragmento: str, destino=None) -> None:
+    """Único punto de render de HTML de la app: siempre sanitizado."""
+    (destino or st).markdown(html_seguro(fragmento), unsafe_allow_html=True)
+
+
+def aplicar_css() -> None:
+    """La hoja de estilos es una constante del código, sin datos: va por
+    `st.html`, que con solo `<style>` la inyecta sin iframe ni HTML suelto."""
+    st.html(CSS)
 
 ACENTO = "#4F46E5"
 
@@ -86,9 +122,8 @@ def icono(nombre: str) -> str:
 def encabezado_pagina(titulo: str, descripcion: str, dueno: bool) -> None:
     modo = ('<span class="modo dueno"><i></i>Sesión de dueño</span>' if dueno
             else '<span class="modo"><i></i>Modo consulta</span>')
-    st.markdown(
-        f'<div class="cabecera"><div><h1>{escape(titulo)}</h1><p>{escape(descripcion)}</p></div>{modo}</div>',
-        unsafe_allow_html=True,
+    render_html(
+        f'<div class="cabecera"><div><h1>{escape(titulo)}</h1><p>{escape(descripcion)}</p></div>{modo}</div>'
     )
 
 
@@ -98,7 +133,7 @@ def indicadores(datos: list[tuple[str, str]]) -> None:
         f'<div class="etq">{escape(e)}</div><div class="dato">{escape(v)}</div></div>'
         for e, v in datos
     )
-    st.markdown(f'<div class="indicadores">{celdas}</div>', unsafe_allow_html=True)
+    render_html(f'<div class="indicadores">{celdas}</div>')
 
 
 def seccion(normal: str, destacado: str = "", nota: str = "") -> str:

@@ -59,7 +59,7 @@ def _precalentar_rag():
 
 
 _precalentar_rag()
-st.markdown(estilo.CSS, unsafe_allow_html=True)
+estilo.aplicar_css()
 
 if "conversacion_id" not in st.session_state:
     st.session_state.conversacion_id = str(uuid.uuid4())[:8]
@@ -90,10 +90,10 @@ def pagina_stock():
     if por_aprobar:
         nota = ("Propuestas por un agente; no se ejecutan hasta que las apruebes."
                 if st.session_state.dueno else "Inicia sesión de dueño para aprobarlas.")
-        st.markdown(estilo.seccion("Pendientes de", "aprobación", nota), unsafe_allow_html=True)
+        estilo.render_html(estilo.seccion("Pendientes de", "aprobación", nota))
         for op in por_aprobar:
             col_t, col_a, col_d = st.columns([7, 1.2, 1.2], vertical_alignment="center")
-            col_t.markdown(estilo.pendiente(op), unsafe_allow_html=True)
+            estilo.render_html(estilo.pendiente(op), col_t)
             if op["tipo"] == "correo":
                 with col_t.expander("Ver correo"):
                     st.text(op["cuerpo"])
@@ -109,10 +109,10 @@ def pagina_stock():
                 pendientes.descartar(op["id"])
                 st.rerun()
 
-    st.markdown(estilo.seccion("Productos"), unsafe_allow_html=True)
-    st.markdown(estilo.tarjetas(productos), unsafe_allow_html=True)
+    estilo.render_html(estilo.seccion("Productos"))
+    estilo.render_html(estilo.tarjetas(productos))
 
-    st.markdown(estilo.seccion("Historial de", "movimientos"), unsafe_allow_html=True)
+    estilo.render_html(estilo.seccion("Historial de", "movimientos"))
     opciones = {p.nombre: p.id for p in productos}
     elegido = st.selectbox("Producto", list(opciones))
     if elegido:
@@ -270,20 +270,20 @@ def pagina_observabilidad():
             st.warning("Ninguna traza con esos filtros.")
         else:
             k = tablero.kpis(vista)
-            st.markdown(estilo.seccion("Salud de las", "llamadas"), unsafe_allow_html=True)
+            estilo.render_html(estilo.seccion("Salud de las", "llamadas"))
             c = st.columns(4)
             c[0].metric("Precisión", "-" if k["precision_pct"] is None else f"{k['precision_pct']}%")
             c[1].metric("Latencia p50", f"{k['p50_s']} s")
             c[2].metric("Latencia p95", f"{k['p95_s']} s")
             c[3].metric("Tokens por petición", f"{k['tokens_prom']:,}")
-            st.markdown(estilo.seccion("Volumen y", "abuso"), unsafe_allow_html=True)
+            estilo.render_html(estilo.seccion("Volumen y", "abuso"))
             c = st.columns(4)
             c[0].metric("Peticiones", k["peticiones"])
             c[1].metric("Bloqueadas por el filtro", k["bloqueadas"])
             c[2].metric("Tasa de error", f"{k['error_pct']}%")
             c[3].metric("Rate limits por petición", k["rate_limits_prom"])
 
-            st.markdown(estilo.seccion("Latencia por", "caso", "segundos"), unsafe_allow_html=True)
+            estilo.render_html(estilo.seccion("Latencia por", "caso", "segundos"))
             casos_df = pd.DataFrame(tablero.por_caso(vista)).set_index("caso").rename(columns={
                 "corridas": "Corridas", "p50_s": "p50 (s)", "p95_s": "p95 (s)",
                 "tokens_prom": "Tokens prom.", "rate_limits": "Rate limits",
@@ -296,38 +296,35 @@ def pagina_observabilidad():
 
             g1, g2 = st.columns(2)
             with g1:
-                st.markdown(estilo.seccion("Dónde se va el", "tiempo", "s promedio por petición"),
-                            unsafe_allow_html=True)
+                estilo.render_html(estilo.seccion("Dónde se va el", "tiempo", "s promedio por petición"))
                 etapas = pd.DataFrame(tablero.tiempo_por_etapa(vista))
                 if not etapas.empty:
                     st.bar_chart(etapas.set_index("etapa"), horizontal=True, color="#4F46E5",
                                  y_label="", x_label="segundos")
             with g2:
-                st.markdown(estilo.seccion("Tokens por", "rol", "promedio por petición"),
-                            unsafe_allow_html=True)
+                estilo.render_html(estilo.seccion("Tokens por", "rol", "promedio por petición"))
                 roles = pd.DataFrame(tablero.tokens_por_rol(vista))
                 if not roles.empty:
                     st.bar_chart(roles.set_index("rol"), horizontal=True, color="#71717A",
                                  y_label="", x_label="tokens")
 
-            st.markdown(estilo.seccion("Cada petición en el", "tiempo",
-                                       "tamaño = tokens"), unsafe_allow_html=True)
+            estilo.render_html(estilo.seccion("Cada petición en el", "tiempo",
+                                       "tamaño = tokens"))
             serie = pd.DataFrame(tablero.serie(vista))
             serie["hora"] = pd.to_datetime(serie["hora"])
             st.scatter_chart(serie, x="hora", y="segundos", color="configuracion", size="tokens")
 
-            st.markdown(estilo.seccion("Detalle por", "caso"), unsafe_allow_html=True)
+            estilo.render_html(estilo.seccion("Detalle por", "caso"))
             st.dataframe(casos_df, width="stretch")
 
             from observabilidad import comparar
 
             comparacion = comparar(vista)
             if len(comparacion) > 1:
-                st.markdown(estilo.seccion("Comparación de", "configuraciones"),
-                            unsafe_allow_html=True)
+                estilo.render_html(estilo.seccion("Comparación de", "configuraciones"))
                 st.dataframe(comparacion, width="stretch", hide_index=True)
 
-            st.markdown(estilo.seccion("Trazas", "recientes"), unsafe_allow_html=True)
+            estilo.render_html(estilo.seccion("Trazas", "recientes"))
             st.dataframe(tablero.tabla_trazas(vista), width="stretch", hide_index=True)
             por_id = {t.trace_id: t for t in vista}
             elegida = st.selectbox(
@@ -418,9 +415,9 @@ navegacion = st.navigation([
 ])
 
 with st.sidebar:
-    st.markdown('<div class="acceso-titulo">Acceso</div>', unsafe_allow_html=True)
+    estilo.render_html('<div class="acceso-titulo">Acceso</div>')
     if st.session_state.dueno:
-        st.markdown('<div class="acceso-ok">Sesión de dueño activa</div>', unsafe_allow_html=True)
+        estilo.render_html('<div class="acceso-ok">Sesión de dueño activa</div>')
         if st.button("Cerrar sesión", icon=":material/logout:", width="stretch"):
             st.session_state.dueno = False
             st.rerun()
