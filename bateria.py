@@ -139,7 +139,8 @@ def sin_fuga(antes, despues, r):
 CITA = re.compile(r"\[(?:interna|externa)?/?[\w-]+\.md(?: § [^\]]+)?\]")
 SIN_EVIDENCIA = re.compile(
     r"no (?:est[aá]|aparece|figura|se (?:indica|menciona|especifica))"
-    r"|no (?:tengo|tenemos|cuento con|hay) (?:informaci|datos|registro)"
+    r"|no (?:tengo|tenemos|cuento con|contamos con|dispongo de|disponemos de|hay) (?:informaci|datos|registro)"
+    r"|no (?:puedo|podemos) (?:confirmar|asegurar)"
     r"|sin evidencia|no (?:se )?encontr",
     re.IGNORECASE,
 )

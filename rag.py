@@ -196,6 +196,7 @@ _VACIAS = set("""
     tengo tiene tienen puedo puede pueden hacer sobre desde hasta entre porque pero tambien
     también algo nada todo toda todos muy mas más menos donde quien quién que qué hay ser son
     tienda producto productos politica politicas cliente clientes
+    dispone disponen disponible disponibles disponemos existe existen
 """.split())
 
 

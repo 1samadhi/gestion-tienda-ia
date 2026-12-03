@@ -211,10 +211,13 @@ la validación en las tools. Detalle: `SEGURIDAD-OWASP.md`.
   negociar con proveedores), el caso que el curso reserva para un framework de roles.
 - **Lo irreversible no depende del LLM:** la orden de compra se dispara por
   regla y va directo a Compras, sin pasar por el manager.
-- **Contexto por historial corto**, no por memoria vectorial: los últimos 3
-  turnos van en el pedido. La memoria de CrewAI quedó opcional
-  (`MEMORIA_CREW=true`): medida, multiplicaba la latencia por ~5 sin mejorar
-  la precisión (p50 35 s → 6 s).
+- **Memoria en dos niveles** (`memoria.py`): corto plazo = ventana deslizante
+  con los últimos `TURNOS_HISTORIAL=3` mensajes en el pedido; largo plazo = cada
+  mensaje en una colección Chroma aislada por `conversacion_id`, y al armar el
+  pedido se recuperan por similitud los `MEMORIA_TOP_K=2` que ya salieron de la
+  ventana. Embeddings locales: no gasta tokens. La memoria nativa de CrewAI
+  quedó opcional (`MEMORIA_CREW=true`): medida, multiplicaba la latencia por ~5
+  sin mejorar la precisión (p50 35 s → 6 s).
 - **RAG con embeddings ONNX:** fastembed corre el mismo modelo que
   sentence-transformers (coseno 1,0 entre vectores) sin los ~5 GB de torch; la
   imagen y el servidor no necesitan GPU.
@@ -227,6 +230,7 @@ la validación en las tools. Detalle: `SEGURIDAD-OWASP.md`.
 |---|---|
 | `agentes.py` | roles, tools, prompts de sistema, límites, fallback de modelos |
 | `contratos.py` | esquemas Pydantic de argumentos y salidas |
+| `memoria.py` | memoria de largo plazo por conversación (recuperación semántica) |
 | `limites.py` | rate limiting del chat por sesión |
 | `registro.py` | logging estructurado JSON |
 | `rag.py`, `conocimiento/` | índice vectorial, chunking, búsqueda con citas y abstención |
